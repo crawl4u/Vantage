@@ -3095,7 +3095,9 @@ impl State {
                 let frame = crate::gui::Input {
                     pointer,
                     pressed: left_down,
-                    held: left_held,
+                    // The host keeps a press that began on a control of the menu out of the key lists, but still says whether it
+                    // is held, wherever the pointer has gone.
+                    held: left_held || panel::read_press().is_some_and(|press| press.held),
                     wheel: controls.wheel,
                     dt: controls.seconds.clamp(0.0, 0.25),
                     viewport: [layout.width, layout.height],

@@ -14,7 +14,7 @@ pub enum Kind {
     Alias,
 }
 
-pub const TABS: [&str; 27] = ["Elements", "Layout", "Style", "Chunk borders", "Zoom", "Crosshair", "General", "Config", "Credits", "Hitboxes", "Hit color", "Time changer", "Weather changer", "Nametags", "Hurt camera", "Damage indicator", "Menu blur", "Waypoints", "Waypoint settings", "CPS limiter", "Block outline", "Markers", "Text hotkey", "Hive", "Perspective", "Glass", "Sharing"];
+pub const TABS: [&str; 27] = ["Elements", "Layout", "Style", "Chunk borders", "Zoom", "Crosshair", "General", "Config", "Credits", "Hitboxes", "Hit color", "Time changer", "Weather changer", "Nametags", "Hurt camera", "Damage indicator", "Menu blur", "Waypoints", "Waypoint settings", "CPS limiter", "Block outline", "Markers", "Text hotkey", "Hive", "Perspective", "Overlay Tweaks", "Sharing"];
 
 pub const CONTROLS: [(Kind, &str, &str); 928] = [
     (Kind::Button, "tab_0", "Elements"),
@@ -42,7 +42,7 @@ pub const CONTROLS: [(Kind, &str, &str); 928] = [
     (Kind::Button, "tab_22", "Text hotkey"),
     (Kind::Button, "tab_23", "Hive"),
     (Kind::Button, "tab_24", "Perspective"),
-    (Kind::Button, "tab_25", "Glass"),
+    (Kind::Button, "tab_25", "Overlay Tweaks"),
     (Kind::Button, "tab_26", "Sharing"),
     (Kind::Button, "cfg_slot_0", "Slot 1"),
     (Kind::Button, "cfg_slot_1", "Slot 2"),
@@ -374,10 +374,10 @@ pub const CONTROLS: [(Kind, &str, &str); 928] = [
     (Kind::Toggle, "fav_gp_persp_on", "Perspective favorite"),
     (Kind::Keybind, "key_gp_persp_on", "Perspective key"),
     (Kind::Button, "card_gp_persp_on", "Perspective"),
-    (Kind::Toggle, "gp_glass_on", "Glass"),
-    (Kind::Toggle, "fav_gp_glass_on", "Glass favorite"),
-    (Kind::Keybind, "key_gp_glass_on", "Glass key"),
-    (Kind::Button, "card_gp_glass_on", "Glass"),
+    (Kind::Toggle, "gp_glass_on", "Overlay Tweaks"),
+    (Kind::Toggle, "fav_gp_glass_on", "Overlay Tweaks favorite"),
+    (Kind::Keybind, "key_gp_glass_on", "Overlay Tweaks key"),
+    (Kind::Button, "card_gp_glass_on", "Overlay Tweaks"),
     (Kind::Button, "cap_name", "Key"),
     (Kind::Button, "toast_text", "Saved"),
     (Kind::Button, "reset_mod", "Reset"),
@@ -919,7 +919,7 @@ pub const CONTROLS: [(Kind, &str, &str); 928] = [
     (Kind::Toggle, "share_gp_th_on", "Auto Text Hotkey"),
     (Kind::Toggle, "share_gp_hive_on", "Hive Requeue"),
     (Kind::Toggle, "share_gp_persp_on", "Perspective"),
-    (Kind::Toggle, "share_gp_glass_on", "Glass"),
+    (Kind::Toggle, "share_gp_glass_on", "Overlay Tweaks"),
     (Kind::Button, "move_guides", "Lines"),
     (Kind::Button, "move_reset", "Reset"),
     (Kind::Button, "move_done", "Done"),

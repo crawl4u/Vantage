@@ -14,6 +14,7 @@ const OWNED: &[(&[&str], &[Element])] = &[
     (&["cps_mode", "bar_color", "gp_cps_avg", "gp_cps_max", "gp_cps_total"], &[Element::Cps]),
     (&["speed_unit", "speed_decimals", "speed_vertical"], &[Element::Speed]),
     (&["key_sw_pause", "key_sw_reset", "stopwatch_keep"], &[Element::Stopwatch]),
+    (&["smart"], &[Element::Fps, Element::Ping, Element::Slime, Element::Monument, Element::Armor]),
     (&["playtime_format", "playtime_world"], &[Element::Playtime]),
     (&["reach_hide_zero", "reach_highlight", "reach_highlight_color"], &[Element::Reach]),
     (&["sat_overlay", "sat_hunger", "sat_potential", "sat_inverse", "sat_color", "sat_layout"], &[Element::Food]),
@@ -80,6 +81,7 @@ mod tests {
         assert!(applies(Element::Armor, "armor_gap") && !applies(Element::Fps, "choose_armor_side"));
         assert!(applies(Element::Chunk, "show_chunk") && !applies(Element::Cps, "show_chunk"));
         assert!(applies(Element::Fps, "labels"), "an unlisted option applies everywhere its page lists it");
+        assert!(applies(Element::Fps, "smart") && !applies(Element::Cps, "smart") && !applies(Element::Keystrokes, "smart"));
     }
 
     #[test]

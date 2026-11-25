@@ -323,7 +323,7 @@ pub const MORE_TOGGLES: [(&str, &str); 51] = [
     ("persp_free", "Freelook"),
     ("persp_snap", "Snaplook"),
     ("persp_snap_fwd", "Snaplook forward view"),
-    ("gp_glass_on", "Glass"),
+    ("gp_glass_on", "Overlay Tweaks"),
 ];
 /// Every key a player can bind to something: the options, then the actions, then the later options.
 /// A share code stores a slot in five bits (codes of version 2 and before, so up to 32 slots) or in
@@ -2292,7 +2292,7 @@ pub fn page_keys(page: &str) -> &'static [&'static str] {
         "Text hotkey" => &["th_cmd"],
         "Hive" => &["hive_end", "hive_elim", "hive_solo", "hive_check", "hive_hub", "hive_log", "hive_say"],
         "Perspective" => &["persp_snap_toggle"],
-        "Glass" => &["glass_mode", "glass_coloured"],
+        "Overlay Tweaks" => &["glass_mode", "glass_coloured"],
         _ => &[],
     }
 }

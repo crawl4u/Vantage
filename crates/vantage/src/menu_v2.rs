@@ -84,7 +84,7 @@ pub fn cards<'a>(settings: &'a Settings, state: &'a PanelState) -> Vec<Card<'a>>
         .enumerate()
         .map(|(i, &(id, lower, category))| Card {
             id,
-            name: names.get(i).copied().filter(|name| !name.is_empty()).unwrap_or(lower),
+            name: if id == "gp_glass_on" { "Overlay Tweaks" } else { names.get(i).copied().filter(|name| !name.is_empty()).unwrap_or(lower) },
             category: CATEGORIES[usize::from(category).min(CATEGORIES.len() - 1)],
             on: matches!(crate::panel::value(settings, state, id), Value::Toggle(true)),
             favorite: settings.favorites.iter().any(|f| f == id),
@@ -355,7 +355,8 @@ pub fn grid<'a>(settings: &'a Settings, panel_state: &'a PanelState) -> (Vec<Car
     let custom = crate::panel::custom_ranks(settings);
     let filter: Filter<'static> = filter_of(panel_state.grid_filter());
     let state = State { filter, sort: sort_of(panel_state.grid_sort()), query: panel_state.search_text(), custom: &custom };
-    let order = mods::visible(&cards, &state);
+    // The menu blur is a Preferences setting, not a mod of its own.
+    let order: Vec<usize> = mods::visible(&cards, &state).into_iter().filter(|&i| cards[i].id != "gp_blur_on").collect();
     let chips: Vec<(&'static str, usize)> = mods::chips(&cards, &CATEGORIES, filter).iter().map(|c| (c.label, chip_number(c.filter))).collect();
     (cards, order, chips, panel_state.grid_filter(), panel_state.grid_sort())
 }
@@ -861,6 +862,8 @@ pub fn with_page<R>(settings: &Settings, state: &PanelState, tab: usize, f: &mut
     if matches!(tab, 1 | 2) {
         let element = state.element();
         all.retain(|row| crate::element_options::applies(element, row.id));
+        // The shared documents also carry the Glass switch and the element picker, which belong to other pages.
+        all.retain(|row| !matches!(row.id, "gp_glass_on" | "element"));
     }
     if tab == 2 {
         // Chroma lives in the colour picker, under the text colour.

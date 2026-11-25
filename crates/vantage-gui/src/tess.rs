@@ -41,7 +41,9 @@ fn feather() -> f32 {
 }
 /// Segments along a corner arc of radius `r` (more for bigger corners).
 fn arc_steps(r: f32) -> usize {
-    ((r * 0.9).ceil() as usize).clamp(2, 24)
+    // Counted on the screen, not in scene units: a corner scaled up needs more segments to stay round.
+    let screen = r * 1.4 / feather();
+    ((screen * 0.9).ceil() as usize).clamp(3, 48)
 }
 
 fn bytes(c: Color) -> [u8; 4] {
