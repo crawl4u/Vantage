@@ -232,15 +232,6 @@ fn entries(active: usize) -> Vec<Vec<Entry<'static>>> {
     groups
 }
 
-/// The sidebar sections for `entries`: the fixed groups, then the element's own when it has one.
-fn sections_of<'a>(entries: &'a [Vec<Entry<'static>>], element: &'a str) -> Vec<Section<'a>> {
-    entries
-        .iter()
-        .enumerate()
-        .map(|(i, list)| Section { heading: Some(SIDEBAR.get(i).map_or(element, |group| group.0)), entries: list })
-        .collect()
-}
-
 /// A page's sidebar icon.
 fn icon_of(tab: usize) -> &'static str {
     match tab {
@@ -316,20 +307,6 @@ pub fn grid<'a>(settings: &'a Settings, panel_state: &'a PanelState) -> (Vec<Car
 }
 
 /// Whether the Mods page is drawn by the Vantage GUI toolkit (`gui.rs`) rather than as a JSON document.
-pub const GUI_MENU: bool = true;
-
-/// Whether `tab` is drawn by the toolkit right now: every page, with the colour picker and the lists open too. Only the
-/// classic menu (`new_menu` off) still uses the JSON documents.
-#[must_use]
-pub fn uses_scene(settings: &Settings, _state: &PanelState, tab: usize) -> bool {
-    if !GUI_MENU || !settings.new_menu {
-        return false;
-    }
-    if tab == MODS_PAGE {
-        return true;
-    }
-    CONVERTED.contains(&tab) || tab == WAYPOINTS_PAGE || tab == CREDITS_PAGE
-}
 
 /// The panel the HUD editor's chrome draws in while elements are moved: the same scene node as the pages, with the
 /// world left clear (no blur, dimming or desaturation) and nothing in it that takes a press: the toolkit reads the pointer
@@ -396,116 +373,8 @@ pub fn scene_panel(settings: &Settings, state: &PanelState, tab: usize) -> Strin
     .to_string()
 }
 
-/// The Mods page for the current settings and grid state, as the panel JSON the host takes. Its
-/// controls carry the ids the old menu's handlers use: a mod's own id for its switch, `fav_<id>`,
-/// `flt_<n>`, `sort` and `module_search`.
-#[must_use]
-pub fn mods_panel(settings: &Settings, panel_state: &PanelState) -> String {
-    let cards = cards(settings, panel_state);
-    let entries = entries(MODS_PAGE);
-    let sections = sections_of(&entries, "");
-    let query = panel_state.search_text();
-    let shell = Shell {
-        palette: palette(settings),
-        brand: "Vantage",
-        sections: &sections,
-        title: "Mods",
-        search_hint: "Search mods...",
-        search: query,
-        search_id: "module_search",
-        back_id: "back",
-        account: "Player",
-        account_note: "",
-        backdrop: backdrop(settings),
-    };
-    let custom = crate::panel::custom_ranks(settings);
-    let state = State {
-        filter: filter_of(panel_state.grid_filter()),
-        sort: sort_of(panel_state.grid_sort()),
-        query,
-        custom: &custom,
-    };
-    let chip = |filter: Filter<'_>| format!("flt_{}", chip_number(filter));
-    let toggle = |id: &str| id.to_owned();
-    let favorite = |id: &str| format!("fav_{id}");
-    let hide = |id: &str| format!("hide_{id}");
-    let reorder = |id: &str| format!("move_{id}");
-    let ids = Ids { sort: "sort", search: "module_search", chip: &chip, toggle: &toggle, favorite: &favorite, hide: &hide, reorder: &reorder };
-    // A search no mod answers looks through the options of every page instead.
-    if !query.trim().is_empty() && mods::visible(&cards, &state).is_empty() {
-        let hits = option_hits(settings, panel_state, query);
-        if !hits.is_empty() {
-            return option_results_panel(&shell, &hits);
-        }
-    }
-    mods::panel(&shell, &cards, &CATEGORIES, &state, &ids).to_string()
-}
-
-/// The pages whose options a search looks through: those not about one chosen element or one long list.
-fn searchable(tab: usize) -> bool {
-    CONVERTED.contains(&tab) && !matches!(tab, 1 | 2 | 7 | 26)
-}
-
-/// A page with options matching `query`, with the names of the first few that do.
-struct PageHit {
-    tab: usize,
-    matches: Vec<&'static str>,
-}
-
-/// The pages with an option whose name has every word of `query`, in page order.
-fn option_hits(settings: &Settings, state: &PanelState, query: &str) -> Vec<PageHit> {
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let defaults = Settings::default();
-    let mut hits = Vec::new();
-    for tab in (0..TABS.len()).filter(|tab| searchable(*tab)) {
-        let matches: Vec<&'static str> = rows_of(settings, state, &defaults, tab)
-            .filter(|row| {
-                let name = row.label.to_lowercase();
-                words.iter().all(|word| name.contains(word.as_str()))
-            })
-            .map(|row| row.label)
-            .collect();
-        if !matches.is_empty() {
-            hits.push(PageHit { tab, matches });
-        }
-    }
-    hits
-}
-
 /// How many matching option names a result lists before it says there are more.
 const RESULT_NAMES: usize = 3;
-
-/// The results of a search that found options but no mod: one row per page, opening that page.
-fn option_results_panel(shell: &Shell<'_>, hits: &[PageHit]) -> String {
-    let ids: Vec<String> = hits.iter().map(|hit| TAB_IDS[hit.tab].to_owned()).collect();
-    let notes: Vec<String> = hits
-        .iter()
-        .map(|hit| {
-            let mut names = hit.matches.iter().take(RESULT_NAMES).copied().collect::<Vec<_>>().join(", ");
-            if hit.matches.len() > RESULT_NAMES {
-                names.push_str(", ...");
-            }
-            names
-        })
-        .collect();
-    let opts: Vec<Opt<'_>> = hits
-        .iter()
-        .zip(&ids)
-        .zip(&notes)
-        .map(|((hit, id), note)| Opt {
-            id,
-            label: TABS.get(hit.tab).copied().unwrap_or("Settings"),
-            help: Some(note),
-            kind: options::Kind::Button { label: "Open" },
-            changed: false,
-        })
-        .collect();
-    let group = [Group { title: "Options", collapsed: false, options: &opts }];
-    let matched = options::search(&group, "");
-    let shown = options::groups_of(&matched);
-    let shell = Shell { title: "Search results", ..*shell };
-    options::panel(&shell, &shown, None, None, None).to_string()
-}
 
 /// The Waypoints page.
 const WAYPOINTS_PAGE: usize = 17;
@@ -570,28 +439,6 @@ fn waypoints_view<'a, R>(settings: &'a Settings, state: &'a PanelState, f: &mut 
     f(&PageView { title: "Waypoints", groups: &shown, popup: open.as_ref(), picker: picker.as_ref(), element: "", has_text: true })
 }
 
-/// The Waypoints page as a JSON document.
-fn waypoints_panel<'a>(settings: &'a Settings, state: &'a PanelState) -> String {
-    waypoints_view(settings, state, &mut |page| {
-        let entries = entries(WAYPOINTS_PAGE);
-        let sections = sections_of(&entries, "");
-        let shell = Shell {
-            palette: palette(settings),
-            brand: "Vantage",
-            sections: &sections,
-            title: page.title,
-            search_hint: "Search waypoints...",
-            search: state.option_query(),
-            search_id: "opt_search",
-            back_id: "back",
-            account: "Player",
-            account_note: "",
-            backdrop: backdrop(settings),
-        };
-        options::panel(&shell, page.groups, page.popup, None, None).to_string()
-    })
-}
-
 /// The Credits page.
 const CREDITS_PAGE: usize = 8;
 
@@ -627,28 +474,6 @@ fn credits_view<R>(state: &PanelState, f: &mut dyn FnMut(&PageView<'_>) -> R) ->
     f(&PageView { title: "Credits", groups: &shown, popup: None, picker: None, element: "", has_text: false })
 }
 
-/// The Credits page as a JSON document.
-fn credits_panel(settings: &Settings, state: &PanelState) -> String {
-    credits_view(state, &mut |page| {
-        let entries = entries(CREDITS_PAGE);
-        let sections = sections_of(&entries, "");
-        let shell = Shell {
-            palette: palette(settings),
-            brand: "Vantage",
-            sections: &sections,
-            title: page.title,
-            search_hint: "Search credits...",
-            search: state.option_query(),
-            search_id: "opt_search",
-            back_id: "back",
-            account: "Player",
-            account_note: "",
-            backdrop: backdrop(settings),
-        };
-        options::panel(&shell, page.groups, None, None, None).to_string()
-    })
-}
-
 /// The settings pages the redesign has rebuilt, by tab. The others keep their old design until they are.
 const CONVERTED: [usize; 24] = [1, 2, 7, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26];
 
@@ -658,31 +483,10 @@ pub fn handles(tab: usize) -> bool {
     tab == MODS_PAGE || tab == CREDITS_PAGE || tab == WAYPOINTS_PAGE || CONVERTED.contains(&tab)
 }
 
-/// The page for the open tab, when the redesign draws it.
+/// The page for the open tab.
 #[must_use]
-pub fn page(settings: &Settings, state: &PanelState) -> Option<String> {
-    let tab = state.tab_number();
-    if uses_scene(settings, state, tab) {
-        return Some(scene_panel(settings, state, tab));
-    }
-    page_json(settings, state)
-}
-
-/// The page for the open tab as a JSON document, whether or not the toolkit draws it: the pages the toolkit
-/// does not draw use it, and it is what the offline previews and checks of the documents build.
-#[must_use]
-pub fn page_json(settings: &Settings, state: &PanelState) -> Option<String> {
-    let tab = state.tab_number();
-    if tab == MODS_PAGE {
-        return Some(mods_panel(settings, state));
-    }
-    if tab == CREDITS_PAGE {
-        return Some(credits_panel(settings, state));
-    }
-    if tab == WAYPOINTS_PAGE {
-        return Some(waypoints_panel(settings, state));
-    }
-    CONVERTED.contains(&tab).then(|| settings_panel(settings, state, tab))
+pub fn page(settings: &Settings, state: &PanelState) -> String {
+    scene_panel(settings, state, state.tab_number())
 }
 
 /// The controls a page's baked document presses, in the order it first mentions them, as indices into `CONTROLS`.
@@ -1086,71 +890,6 @@ pub fn with_page<R>(settings: &Settings, state: &PanelState, tab: usize, f: &mut
     f(&PageView { title: &title, groups: &shown, popup: popup.as_ref(), picker: picker.as_ref(), element: element_label, has_text })
 }
 
-/// A redesigned settings page: the page's options as rows in the menu shell.
-#[must_use]
-pub fn settings_panel(settings: &Settings, state: &PanelState, tab: usize) -> String {
-    with_page(settings, state, tab, &mut |page| {
-        let element = page.element;
-        let entries = entries(tab);
-        let sections = sections_of(&entries, element);
-        let shell = Shell {
-            palette: palette(settings),
-            brand: "Vantage",
-            sections: &sections,
-            title: page.title,
-            search_hint: "Search options...",
-            search: state.option_query(),
-            search_id: "opt_search",
-            back_id: "back",
-            account: "Player",
-            account_note: "",
-            backdrop: backdrop(settings),
-        };
-        let preview = (tab == 5).then(|| crosshair_preview(settings));
-        options::panel(&shell, page.groups, page.popup, page.picker, preview.as_ref()).to_string()
-    })
-}
-
-/// The crosshair as it looks at rest, drawn from the settings.
-fn crosshair_preview(settings: &Settings) -> options::Side<'static> {
-    use crate::crosshair::{self, Target};
-    use vantage_ui::{node, tokens::px};
-    const BOX: f32 = 112.0;
-    let c = &settings.crosshair;
-    let frame = c.frame(Target::None, false);
-    let look = c.look(false, false);
-    let outline = if c.outline && frame.outline[3] > 0.0 { crosshair::snap(c.outline_width as f32, 1) } else { 0.0 };
-    let half = BOX / 2.0;
-    let p = crosshair::preview_with(&look, outline, c.outline_round, half);
-    // The side card is 160 units wide: the drawing is centred in it, below the title.
-    let (left, top) = (px(24.0), px(36.0));
-    let at = |x: f32, y: f32| [left + px(x), top + px(y)];
-    let mut body = vec![node::rounded("backdrop", at(0.0, 0.0), [px(BOX), px(BOX)], px(vantage_ui::tokens::RADII.xs), [0.0, 0.0, 0.0, 0.35])];
-    let circle = |name: &str, ring: Option<crosshair::Ring>, centre: [f32; 2], colour: [f32; 4], body: &mut Vec<serde_json::Value>| {
-        if let Some(r) = ring {
-            let outer = r.radius + r.width / 2.0;
-            let inner = (r.radius - r.width / 2.0).max(0.0);
-            // A ring is a disc of its outer radius with a hole; the disc of the Dot shape has none.
-            body.push(node::rounded(name, at(centre[0] - outer, centre[1] - outer), [px(outer * 2.0), px(outer * 2.0)], px(outer), colour));
-            if inner > 0.0 {
-                body.push(node::rounded(&format!("{name}_hole"), at(centre[0] - inner, centre[1] - inner), [px(inner * 2.0), px(inner * 2.0)], px(inner), [0.0, 0.0, 0.0, 0.0]));
-            }
-        }
-    };
-    let middle = [half, half];
-    circle("ring_edge", p.ring_edge, middle, frame.outline, &mut body);
-    circle("disc_edge", p.disc_edge, p.disc_at, frame.outline, &mut body);
-    for (i, (rect, radius)) in p.edges.iter().zip(&p.edge_radius).enumerate() {
-        body.push(node::rounded(&format!("edge_{i}"), at(rect[0], rect[1]), [px(rect[2]), px(rect[3])], px(*radius), frame.outline));
-    }
-    circle("ring", p.ring, middle, frame.fill, &mut body);
-    circle("disc", p.disc, p.disc_at, frame.fill, &mut body);
-    for (i, (rect, radius)) in p.fill.iter().zip(&p.fill_radius).enumerate() {
-        body.push(node::rounded(&format!("bar_{i}"), at(rect[0], rect[1]), [px(rect[2]), px(rect[3])], px(*radius), frame.fill));
-    }
-    options::Side { title: "Preview", size: [160.0, 160.0], body }
-}
-
 /// One shape of the crosshair preview, in design units inside a box [`PREVIEW_BOX`] across.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PreviewShape {
@@ -1266,15 +1005,6 @@ mod tests {
     }
 
     #[test]
-    fn every_page_is_drawn_by_the_toolkit_even_with_a_picker_open() {
-        let settings = Settings::default();
-        let state = PanelState::default();
-        for tab in 0..TABS.len() {
-            assert!(uses_scene(&settings, &state, tab), "{} still uses the JSON menu", TABS[tab]);
-        }
-    }
-
-    #[test]
     fn a_scene_page_keeps_escape_from_closing_the_menu_while_a_key_is_bound() {
         let mut settings = Settings::default();
         let mut state = PanelState::default();
@@ -1310,18 +1040,6 @@ mod tests {
     }
 
     #[test]
-    fn the_page_is_valid_json_with_a_card_per_mod_and_the_old_menus_ids() {
-        let page = mods_panel(&Settings::default(), &PanelState::default());
-        let value: serde_json::Value = serde_json::from_str(&page).unwrap();
-        let items = value["surface"]["collections"]["mods"]["definition"]["items"].as_array().unwrap();
-        assert_eq!(items.len(), MODS.len());
-        let ids: Vec<&str> = value["controls"].as_array().unwrap().iter().filter_map(|c| c["id"].as_str()).collect();
-        for id in ["module_search", "sort_0", "flt_0", "flt_1", MODS[0].0, "fav_hud_keystrokes"] {
-            assert!(ids.contains(&id), "{id} is not declared");
-        }
-    }
-
-    #[test]
     fn every_chip_presses_the_filter_the_old_menu_names_and_every_open_button_has_an_id() {
         for number in 0..6 {
             assert_eq!(chip_number(filter_of(number)), number);
@@ -1329,56 +1047,6 @@ mod tests {
         let open = open_ids();
         assert_eq!(open.len(), MODS.len());
         assert!(open.iter().all(|id| !id.is_empty()), "a card has no open control");
-    }
-
-    #[test]
-    fn the_grids_filter_state_selects_the_cards_shown() {
-        let mut settings = Settings::default();
-        let mut state = PanelState::default();
-        settings.favorites.push(MODS[3].0.to_owned());
-        state.event(&mut settings, "flt_5", 1.0);
-        let page: serde_json::Value = serde_json::from_str(&mods_panel(&settings, &state)).unwrap();
-        let order = page["surface"]["collections"]["mods"]["order"].as_array().unwrap();
-        assert_eq!(order.len(), 1);
-        assert_eq!(order[0], 3);
-    }
-
-    #[test]
-    fn every_declared_control_id_is_valid_and_unique() {
-        let page = mods_panel(&Settings::default(), &PanelState::default());
-        let value: serde_json::Value = serde_json::from_str(&page).unwrap();
-        let mut seen = std::collections::HashSet::new();
-        for control in value["controls"].as_array().unwrap() {
-            let id = control["id"].as_str().unwrap();
-            assert!(
-                !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b)),
-                "{id:?} is not a valid control id"
-            );
-            assert!(seen.insert(id.to_owned()), "{id} is declared twice");
-        }
-    }
-
-    #[test]
-    fn every_rebuilt_page_has_options_and_declares_only_valid_unique_ids() {
-        for &tab in &CONVERTED {
-            let mut settings = Settings::default();
-            let mut state = PanelState::default();
-            state.event(&mut settings, &format!("tab_{tab}"), 1.0);
-            assert_eq!(state.tab_number(), tab);
-            let page: serde_json::Value = serde_json::from_str(&settings_panel(&settings, &state, tab)).unwrap();
-            let mut seen = std::collections::HashSet::new();
-            let controls = page["controls"].as_array().unwrap();
-            for control in controls {
-                let id = control["id"].as_str().unwrap();
-                assert!(
-                    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b)),
-                    "tab {tab}: {id:?} is not a valid id"
-                );
-                assert!(seen.insert(id.to_owned()), "tab {tab}: {id} is declared twice");
-            }
-            // The sidebar's five pages, back, forward and search, then the page's own heading and rows.
-            assert!(controls.len() > 5 + 3 + 1, "tab {tab} lists no options");
-        }
     }
 
     #[test]
@@ -1420,22 +1088,6 @@ mod tests {
     }
 
     #[test]
-    fn a_search_no_mod_answers_lists_the_pages_whose_options_match() {
-        let mut settings = Settings::default();
-        let mut state = PanelState::default();
-        state.field(&mut settings, "module_search", "thickness", true);
-        let hits = option_hits(&settings, &state, "thickness");
-        assert!(hits.iter().any(|hit| hit.tab == 5), "the Crosshair page has a thickness option");
-        let page: serde_json::Value = serde_json::from_str(&mods_panel(&settings, &state)).unwrap();
-        let ids: Vec<&str> = page["controls"].as_array().unwrap().iter().filter_map(|c| c["id"].as_str()).collect();
-        assert!(ids.contains(&TAB_IDS[5]) && ids.contains(&"module_search"));
-        // A search a mod answers keeps the grid.
-        state.field(&mut settings, "module_search", "zoom", true);
-        let page: serde_json::Value = serde_json::from_str(&mods_panel(&settings, &state)).unwrap();
-        assert!(page["surface"]["collections"]["mods"].is_object());
-    }
-
-    #[test]
     fn every_credit_line_fits_its_row() {
         for (title, lines) in CREDITS {
             for line in lines {
@@ -1474,16 +1126,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sectioned_page_declares_exactly_the_rows_it_shows() {
-        let settings = Settings::default();
-        let state = PanelState::default();
-        let page: serde_json::Value = serde_json::from_str(&settings_panel(&settings, &state, 5)).unwrap();
-        let ids: Vec<&str> = page["controls"].as_array().unwrap().iter().filter_map(|c| c["id"].as_str()).collect();
-        assert!(!ids.contains(&"ch_dot_round") && !ids.contains(&"ch_outline_color"));
-        assert!(ids.contains(&"ch_dot") && ids.contains(&"ch_outline"));
-    }
-
-    #[test]
     fn the_custom_row_opens_the_picker_and_its_sliders_set_the_colour_that_apply_keeps() {
         let mut settings = Settings::default();
         let mut state = PanelState::default();
@@ -1502,24 +1144,6 @@ mod tests {
         assert!(state.picker_view().is_none(), "Apply closes the picker");
         assert_ne!(settings.hit_color, before.hit_color);
         assert_eq!(crate::config::color_rgb(settings.hit_color), 0xFF0000);
-    }
-
-    #[test]
-    fn a_preset_picked_in_the_picker_is_kept_by_apply() {
-        let mut settings = Settings::default();
-        let mut state = PanelState::default();
-        state.event(&mut settings, "choose_hit_color", 1.0);
-        state.event(&mut settings, &format!("pick_{}", crate::config::CUSTOM_ROW), 1.0);
-        state.event(&mut settings, "cp_p0", 1.0);
-        state.event(&mut settings, "cp_star", 1.0);
-        state.event(&mut settings, "ed_ok", 1.0);
-        assert!(state.picker_view().is_none());
-        assert_eq!(crate::config::color_rgb(settings.hit_color), 0xC62828);
-        // A custom colour is past the named ones: the page still labels every control.
-        let page: serde_json::Value = serde_json::from_str(&settings_panel(&settings, &state, 10)).unwrap();
-        for control in page["controls"].as_array().unwrap() {
-            assert!(!control["label"].as_str().unwrap_or("x").is_empty(), "{} has no label", control["id"]);
-        }
     }
 
     #[test]
@@ -1544,69 +1168,6 @@ mod tests {
         }
         let expected = CONTROLS.iter().filter(|(kind, ..)| *kind == Kind::Keybind).count();
         assert_eq!(keys.len(), expected);
-    }
-
-    #[test]
-    fn every_rebuilt_page_fits_the_panel_size_limit() {
-        // The host's limits (`ui::mod_panel::MAX_PANEL_BYTES` and `MAX_PANEL_CONTROLS`), which this crate cannot import.
-        const MAX_PANEL_BYTES: usize = 320 * 1024;
-        const MAX_PANEL_CONTROLS: usize = 512;
-        const MAX_SURFACE_BINDINGS: usize = 256;
-        const MAX_SURFACE_BYTES: usize = 192 * 1024;
-        let settings = Settings::default();
-        let state = PanelState::default();
-        for &tab in &CONVERTED {
-            let page = settings_panel(&settings, &state, tab);
-            assert!(page.len() <= MAX_PANEL_BYTES, "page {tab} is {} bytes", page.len());
-            let document = serde_json::from_str::<serde_json::Value>(&page).unwrap()["surface"]["document"].as_str().unwrap().len();
-            assert!(document <= MAX_SURFACE_BYTES, "page {tab}'s document is {document} bytes");
-            let controls = serde_json::from_str::<serde_json::Value>(&page).unwrap()["controls"].as_array().unwrap().len();
-            assert!(controls <= MAX_PANEL_CONTROLS, "page {tab} declares {controls} controls");
-            let bindings = serde_json::from_str::<serde_json::Value>(&page).unwrap()["surface"]["bindings"].as_object().unwrap().len();
-            assert!(bindings <= MAX_SURFACE_BINDINGS, "page {tab} binds {bindings} values");
-        }
-    }
-
-    #[test]
-    fn each_keybind_section_fits_the_surface_limit_when_it_is_opened_alone() {
-        let defaults = Settings::default();
-        let mut sections: Vec<&str> = rows(&defaults, &PanelState::default(), &defaults, KEYBINDS_PAGE).iter().filter_map(|row| row.section).collect();
-        sections.dedup();
-        assert!(sections.len() > 2, "the keybinds are grouped by owner");
-        for section in sections {
-            let mut settings = Settings::default();
-            let mut state = PanelState::default();
-            state.event(&mut settings, "tab_6", 1.0);
-            state.event(&mut settings, &options::group_id(section), 1.0);
-            let page: serde_json::Value = serde_json::from_str(&settings_panel(&settings, &state, KEYBINDS_PAGE)).unwrap();
-            let document = page["surface"]["document"].as_str().unwrap().len();
-            assert!(document <= 192 * 1024, "{section} opens to a {document} byte document");
-        }
-    }
-
-    #[test]
-    fn the_layout_page_starts_the_hud_mover_and_the_mover_hides_the_page_until_it_is_done() {
-        let mut settings = Settings::default();
-        let mut state = PanelState::default();
-        state.event(&mut settings, "tab_1", 1.0);
-        let ids = |page: &str| -> Vec<String> {
-            let value: serde_json::Value = serde_json::from_str(page).unwrap();
-            value["controls"].as_array().unwrap().iter().filter_map(|c| c["id"].as_str().map(str::to_owned)).collect()
-        };
-        assert!(ids(&settings_panel(&settings, &state, 1)).contains(&"move".to_owned()));
-        state.event(&mut settings, "move", 1.0);
-        assert!(state.moving);
-        // With the redesign the toolkit draws the editor's chrome, so the panel has no controls of its own; without it the
-        // original document, with its layout bar, is what is shown while moving.
-        assert!(settings.new_menu);
-        assert_eq!(crate::panel::build(&settings, &state), editor_panel());
-        assert!(!ids(&crate::panel::build(&settings, &state)).contains(&"move_done".to_owned()));
-        let classic = Settings { new_menu: false, ..settings.clone() };
-        assert!(ids(&crate::panel::build(&classic, &state)).contains(&"move_done".to_owned()));
-        state.event(&mut settings, "move_done", 1.0);
-        state.event(&mut settings, "move_done", 1.0);
-        assert!(!state.moving);
-        assert!(ids(&settings_panel(&settings, &state, 1)).contains(&"move".to_owned()));
     }
 
     #[test]

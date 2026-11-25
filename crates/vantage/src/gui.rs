@@ -2219,39 +2219,6 @@ mod tests {
     }
 
     #[test]
-    fn the_colour_picker_is_drawn_in_the_menu_and_its_square_sets_saturation_and_brightness() {
-        let mut settings = Settings::default();
-        let mut state = PanelState::default();
-        state.event(&mut settings, "tab_10", 1.0);
-        state.event(&mut settings, "choose_hit_color", 1.0);
-        state.event(&mut settings, &format!("pick_{}", crate::config::CUSTOM_ROW), 1.0);
-        assert!(state.picker_view().is_some());
-        assert!(menu_v2::uses_scene(&settings, &state, 10), "the toolkit draws the page with the picker open");
-        let mut menu = GuiMenu::default();
-        for _ in 0..120 {
-            menu.page_frame(&settings, &state, 10, input(None));
-        }
-        let (scene, _) = menu.page_frame(&settings, &state, 10, input(None));
-        let n = menu.acts.iter().position(|a| matches!(a, Act::Square { .. })).expect("the square");
-        let area = scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(Hit::Act(n))).unwrap().rect;
-        // A press at the square's right edge and top is full saturation and brightness.
-        let at = Some(Vec2::new(area.right() - 0.5, area.y + 0.5));
-        menu.page_frame(&settings, &state, 10, Input { pressed: true, held: true, ..input(at) });
-        let (_, actions) = menu.page_frame(&settings, &state, 10, Input { held: true, ..input(at) });
-        let _ = actions;
-        let mut sent = Vec::new();
-        menu.page_frame(&settings, &state, 10, Input { pressed: true, held: true, ..input(Some(Vec2::new(area.x + 0.5, area.bottom() - 0.5))) });
-        for _ in 0..2 {
-            let (_, actions) = menu.page_frame(&settings, &state, 10, Input { held: true, ..input(Some(Vec2::new(area.right() - 0.5, area.y + 0.5))) });
-            sent.extend(actions);
-        }
-        assert!(sent.iter().any(|a| matches!(a, Action::EventValue(id, v) if id == "pk_x" && *v > 0.95)), "{sent:?}");
-        assert!(sent.iter().any(|a| matches!(a, Action::EventValue(id, v) if id == "pk_y" && *v < 0.05)), "{sent:?}");
-        // Apply and Cancel are presses of the card.
-        assert!(menu.acts.iter().any(|a| matches!(a, Act::Press(id) if id == "ed_ok")) && menu.acts.iter().any(|a| matches!(a, Act::Press(id) if id == "ed_no")));
-    }
-
-    #[test]
     fn overlays_ease_in_and_appear_at_once_with_animations_off() {
         let mut settings = Settings::default();
         let mut state = PanelState::default();
@@ -2288,6 +2255,45 @@ mod tests {
         assert!(menu.section_amount("6:general".to_owned(), false, 1.0 / 60.0) < 0.004);
         menu.prefs.animations = false;
         assert_eq!(menu.section_amount("6:general".to_owned(), true, 1.0 / 60.0), 1.0, "at once with animations off");
+    }
+
+    #[test]
+    fn the_colour_picker_is_drawn_in_the_menu_and_its_square_sets_saturation_and_brightness() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        state.event(&mut settings, "tab_10", 1.0);
+        state.event(&mut settings, "choose_hit_color", 1.0);
+        state.event(&mut settings, &format!("pick_{}", crate::config::CUSTOM_ROW), 1.0);
+        assert!(state.picker_view().is_some());
+        let mut menu = GuiMenu::default();
+        for _ in 0..120 {
+            menu.page_frame(&settings, &state, 10, input(None));
+        }
+        let (scene, _) = menu.page_frame(&settings, &state, 10, input(None));
+        let n = menu.acts.iter().position(|a| matches!(a, Act::Square { .. })).expect("the square");
+        let area = scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(Hit::Act(n))).unwrap().rect;
+        let mut sent = Vec::new();
+        menu.page_frame(&settings, &state, 10, Input { pressed: true, held: true, ..input(Some(Vec2::new(area.x + 0.5, area.bottom() - 0.5))) });
+        for _ in 0..2 {
+            let (_, actions) = menu.page_frame(&settings, &state, 10, Input { held: true, ..input(Some(Vec2::new(area.right() - 0.5, area.y + 0.5))) });
+            sent.extend(actions);
+        }
+        assert!(sent.iter().any(|a| matches!(a, Action::EventValue(id, v) if id == "pk_x" && *v > 0.95)), "{sent:?}");
+        assert!(sent.iter().any(|a| matches!(a, Action::EventValue(id, v) if id == "pk_y" && *v < 0.05)), "{sent:?}");
+        assert!(menu.acts.iter().any(|a| matches!(a, Act::Press(id) if id == "ed_ok")) && menu.acts.iter().any(|a| matches!(a, Act::Press(id) if id == "ed_no")));
+    }
+
+    #[test]
+    fn a_preset_picked_in_the_picker_is_kept_by_apply() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        state.event(&mut settings, "choose_hit_color", 1.0);
+        state.event(&mut settings, &format!("pick_{}", crate::config::CUSTOM_ROW), 1.0);
+        state.event(&mut settings, "cp_p0", 1.0);
+        state.event(&mut settings, "cp_star", 1.0);
+        state.event(&mut settings, "ed_ok", 1.0);
+        assert!(state.picker_view().is_none());
+        assert_eq!(crate::config::color_rgb(settings.hit_color), 0xC62828);
     }
 
     #[test]

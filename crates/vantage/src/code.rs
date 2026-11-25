@@ -714,7 +714,6 @@ pub fn put_options(w: &mut Writer, s: &Settings) {
         locked_huds: _,
         editor_tour_seen: _,
         hud_groups: _,
-        new_menu: _,
         menu_light: _,
         menu_prefs: _,
         cps_mode,

@@ -2918,8 +2918,8 @@ impl State {
         }
         // The Mods page is drawn by the toolkit: it reads the raw pointer, and its clicks are ordinary menu events.
         // While elements are moved the toolkit draws the editor's chrome instead of a page.
-        let editing = controls.panel_open && self.panel.moving && self.settings.new_menu;
-        if editing || (controls.panel_open && !self.panel.moving && crate::menu_v2::uses_scene(&self.settings, &self.panel, self.panel.tab_number())) {
+        let editing = controls.panel_open && self.panel.moving;
+        if editing || (controls.panel_open && !self.panel.moving) {
             if let Some(layout) = panel::read_layout().filter(|layout| layout.scale > 0.0) {
                 let pointer = controls
                     .pointer
@@ -2985,7 +2985,7 @@ impl State {
             vantage_gui::bridge::clear();
         }
         // Texts typed in the Config page's fields and the hex editor's (before the keys, so Enter applies what was just typed).
-        if controls.panel_open && (self.panel.on_config() || self.panel.on_mods() || self.panel.on_waypoints() || self.panel.hex_open() || (self.settings.new_menu && crate::menu_v2::handles(self.panel.tab_number()))) {
+        if controls.panel_open && (self.panel.on_config() || self.panel.on_mods() || self.panel.on_waypoints() || self.panel.hex_open() || crate::menu_v2::handles(self.panel.tab_number())) {
             let read = input::read_field_events();
             if let Ok(events) = read {
                 for event in events {
@@ -3317,12 +3317,8 @@ impl State {
 
     /// Whether the pointer is on the move bar's Done button (while the bar shows).
     fn over_done(&self, pointer: Option<(f32, f32)>) -> bool {
-        // With the redesign the toolkit's chrome (the toolbar, the panels and the pill) takes the press.
-        if self.settings.new_menu {
-            return self.over_editor_chrome(pointer);
-        }
-        let (Some((px, py)), Some(view)) = (pointer, host_hud::read_viewport()) else { return false };
-        self.in_done_zone(view.width, px, py)
+        // The toolkit's chrome (the toolbar, the panels and the pill) takes the press.
+        self.over_editor_chrome(pointer)
     }
 
     /// Whether the pointer is on the editor's chrome, which is not there to press while a HUD is held.
@@ -4097,12 +4093,8 @@ impl State {
     #[inline(never)]
     fn send_patch(&mut self) {
         self.menu_busy = true;
-        // The redesigned Mods page is a whole document: it is sent again instead of patched.
-        let sent = if self.settings.new_menu && (crate::menu_v2::handles(self.panel.tab_number()) || self.panel.moving) {
-            panel::set_content(&crate::panel::build(&self.settings, &self.panel))
-        } else {
-            panel::update_content(&crate::panel::patch(&self.settings, &self.panel))
-        };
+        // A page is a whole document: it is sent again instead of patched.
+        let sent = panel::set_content(&crate::panel::build(&self.settings, &self.panel));
         if let Err(error) = sent {
             // No panel while the menu is closed: it is set whole when it opens. A patch the
             // host refuses while the menu is open is said once, so it is not silent.

@@ -674,44 +674,6 @@ impl PanelState {
         effect
     }
 
-    /// The dropdown list for the menu: drawn while open or fading, and the row it highlights.
-    fn dd(&self, settings: &Settings) -> menu::Dd {
-        let list = match (self.dropdown, self.fading) {
-            (Some(open), _) => Some((open, true)),
-            (None, Some((open, _))) => Some((open, false)),
-            _ => None,
-        };
-        let base = match list {
-            Some((open, is_open)) => {
-                let selected = match value(settings, self, open.id) {
-                    Value::Choice(index, options) => index.min(options.len().saturating_sub(1)),
-                    _ => 0,
-                };
-                menu::Dd { shown: true, open: is_open, pos: open.pos, up: open.up, rows: open.rows, first: open.first, total: open.total, selected, ..menu::Dd::default() }
-            }
-            None => menu::Dd::default(),
-        };
-        menu::Dd {
-            cap: self.cap.pop(),
-            ed: if self.ed_is_hex { menu::Pop::default() } else { self.ed.pop() },
-            cp: if self.ed_is_hex { self.ed.pop() } else { menu::Pop::default() },
-            hsv: self.hsv,
-            transparency: self.transparency,
-            recent: swatch_colours(&settings.gameplay.recent_colors),
-            saved: swatch_colours(&settings.gameplay.favorite_colors),
-            ed_pos: self.ed_pos,
-            hex: self.ed_is_hex,
-            swatch: self.edit.as_ref().filter(|e| e.id.starts_with("hex:")).map_or([0.3; 3], |e| {
-                parse_hex(&e.text).map_or([0.3; 3], |v| [(v >> 16 & 255) as f32 / 255.0, (v >> 8 & 255) as f32 / 255.0, (v & 255) as f32 / 255.0])
-            }),
-            cf: self.cf.pop(),
-            toast: self.toast.pop(),
-            bar: self.bar(),
-            typing: self.edit.is_some(),
-            ..base
-        }
-    }
-
     /// The scroll bar of the open page: where its thumb is and how long.
     fn bar(&self) -> menu::Bar {
         let document = menu::document_index(self.tab, self.scroll_selected());
@@ -2076,57 +2038,14 @@ fn pick_element(id: &str, index: usize) -> Option<Element> {
     groups.get(group)?.elements.get(index).copied()
 }
 
-/// The whole menu for the current settings (the bundle, or a changed menu key).
+/// The whole menu for the current settings (the bundle, or a changed menu key): the editor's chrome while elements are
+/// moved, a page otherwise.
 #[inline(never)]
 pub fn build(settings: &Settings, state: &PanelState) -> String {
-    // While HUD elements are being moved the toolkit's editor chrome is the panel (the original document's bar when
-    // the redesign is off), not a page.
-    if settings.new_menu && state.moving {
+    if state.moving {
         return crate::menu_v2::editor_panel();
     }
-    if settings.new_menu && !state.moving {
-        if let Some(page) = crate::menu_v2::page(settings, state) {
-            return page;
-        }
-    }
-    let value = |id: &str| value(settings, state, id);
-    let order = state.grid_order(settings);
-    let flags = menu::Flags { order: &order, ..flags(settings, state) };
-    menu::build(&settings.menu_key, state.capturing.map(Bind::id), state.tab, state.doc_selected(), state.moving, state.dragging, flags, state.dd(settings), &value)
-}
-
-/// Only the values, for a menu the host already has.
-#[inline(never)]
-pub fn patch(settings: &Settings, state: &PanelState) -> String {
-    let value = |id: &str| value(settings, state, id);
-    let order = state.grid_order(settings);
-    let flags = menu::Flags { order: &order, ..flags(settings, state) };
-    menu::patch(state.capturing.map(Bind::id), state.tab, state.doc_selected(), state.moving, state.dragging, flags, state.dd(settings), &value)
-}
-
-/// Which optional rows of the menu show for the current settings.
-fn flags<'a>(settings: &'a Settings, state: &'a PanelState) -> menu::Flags<'a> {
-    menu::Flags {
-        background: settings.style(state.element()).background,
-        border: settings.style(state.element()).border,
-        hit_custom: settings.hit_mode == 2,
-        blur: settings.gameplay.menu_blur(),
-        backdrop: settings.gameplay.menu_backdrop(),
-        lines: settings.crosshair.has_lines(),
-        dots: settings.crosshair.has_dot(),
-        crosshair: Some(&settings.crosshair),
-        from_wide: state.from_wide,
-        name_empty: state.setups.name.is_empty(),
-        paste_empty: true,
-        search_empty: state.search.is_empty(),
-        quick_empty: settings.gameplay.wp_quick_name.is_empty(),
-        filter: state.filter,
-        sort: state.sort,
-        order: &[],
-        enabled: state.grid_enabled(settings),
-        slot: state.setups.slot,
-        wp: Some(&state.wp),
-    }
+    crate::menu_v2::page(settings, state)
 }
 
 /// The place of each card (by `MODS` index) in the Mods grid's Custom order: the saved order first, then
@@ -2585,45 +2504,6 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_lists_every_option_with_its_key() {
-        let json: Value = serde_json::from_str(&build(&Settings::default(), &PanelState::default())).unwrap();
-        // The host rejects a screen with a field it does not know: only these may be sent.
-        let allowed = ["surface", "reference_size", "controls", "widget_colors", "capture_key", "show_gameplay_hud", "motion"];
-        for key in json.as_object().unwrap().keys() {
-            assert!(allowed.contains(&key.as_str()), "unknown field {key}");
-        }
-        let controls = json["controls"].as_array().unwrap();
-        let ids: Vec<&str> = controls.iter().map(|c| c["id"].as_str().unwrap()).collect();
-        for (id, _) in TOGGLES.iter().chain(LATER_TOGGLES.iter()).copied().filter(|(id, _)| *id != "hud_arrows" && *id != "hide_scoreboard") {
-            assert!(ids.contains(&id), "{id}");
-            assert!(ids.contains(&format!("key_{id}").as_str()), "key of {id}");
-        }
-        for id in [
-            "grid", "hitbox_color", "hitbox_player_color", "hit_mode", "hit_color", "hit_opacity", "line_width", "scale", "stretch_x", "stretch_y", "pos_x", "pos_y", "opacity", "bg_color", "text_color",
-            "pressed_color", "pressed_text_color", "labels", "smart", "rounded", "background", "shadow", "brackets", "reverse", "auto_width", "active_color", "show_chunk", "show_inchunk", "show_sub", "sub_range", "show_mouse", "show_space", "cps_mode", "align", "guides", "item_delay_fix",
-            "box_border", "border_width", "border_color", "border_opacity", "bar_color", "chroma_on", "chroma_speed", "chroma_type",
-            "speed_unit", "speed_decimals", "speed_vertical", "facing_text", "clock_12h", "clock_seconds", "stopwatch_keep", "playtime_format", "playtime_world", "counter_item", "reach_hide_zero", "reach_highlight", "reach_highlight_color", "sat_overlay", "sat_hunger", "sat_potential", "sat_inverse", "sat_color", "sat_layout", "potion_mode", "potion_horizontal", "potion_per_line", "potion_name", "potion_level", "potion_duration", "potion_formatted", "potion_upper", "potion_blink", "potion_color_name", "potion_color_info", "potion_icons", "potion_hide_vanilla", "potion_split", "key_sw_pause", "key_sw_reset",
-            "menu_key", "move", "move_done", "move_reset", "move_guides", "reset_layout", "tab_0", "tab_4", "element", "armor_horizontal", "armor_held", "armor_helmet", "armor_chest", "armor_legs", "armor_boots", "armor_split", "armor_good",
-            "zoom_on", "zoom_initial", "zoom_in_time", "zoom_out_time", "zoom_in_tr", "zoom_out_tr", "zoom_steps_on", "zoom_steps", "zoom_per_step",
-            "zoom_smooth", "zoom_retain", "zoom_sens", "zoom_hold", "zoom_key", "zoom_step_in", "zoom_step_out", "zoom_p_default", "zoom_p_optifine", "zoom_p_ok",
-            "ch_on", "ch_third", "ch_shape", "ch_size", "ch_gap", "ch_thickness", "ch_dot", "ch_dot_round", "ch_color", "ch_opacity", "ch_outline", "ch_outline_color", "ch_outline_width", "ch_round", "ch_outline_round", "ch_target", "ch_players", "ch_mobs",
-            "ch_player_color", "ch_mob_color", "ch_target_scale", "ch_target_opacity", "ch_weapon", "ch_weapon_shape", "ch_weapon_size", "ch_weapon_gap", "ch_weapon_thickness",
-            "cfg_slot_0", "cfg_slot_4", "cfg_save", "cfg_load", "cfg_clear", "cfg_undo", "cfg_export", "cfg_name", "cfg_out", "cfg_in", "cfg_info",
-        ] {
-            assert!(ids.contains(&id), "{id}");
-        }
-        let field = controls.iter().find(|c| c["id"] == "cfg_in").unwrap();
-        assert_eq!((field["kind"].as_str(), field["max_chars"].as_u64()), (Some("text"), Some(256)));
-        let key = controls.iter().find(|c| c["id"] == "key_hitboxes").unwrap();
-        assert_eq!((key["kind"].as_str(), key["key"].as_str()), (Some("keybind"), Some("None")));
-        let patch: Value = serde_json::from_str(&patch(&Settings::default(), &PanelState::default())).unwrap();
-        assert!(patch["controls"].as_array().unwrap().iter().all(|c| c["id"] != "tab_0"));
-        if std::env::var_os("TECHNIC_DUMP").is_some() {
-            std::fs::write("/home/claude/technic-panel.json", build(&Settings::default(), &PanelState::default())).unwrap();
-        }
-    }
-
-    #[test]
     fn key_ids_follow_the_toggles() {
         for (i, (id, _)) in TOGGLES.iter().enumerate() {
             assert_eq!(KEY_IDS[i], format!("key_{id}"));
@@ -2713,79 +2593,6 @@ mod tests {
     }
 
     #[test]
-    fn the_picker_dropdowns_choose_the_element() {
-        let mut settings = Settings::default();
-        let mut state = PanelState::default();
-        assert!(pick(&mut state, &mut settings, 5).republish);
-        assert_eq!(state.element(), Element::Chunk);
-        // A place that is not there picks nothing.
-        assert_eq!(state.event(&mut settings, "element_1", 9.0), Effect::default());
-        assert_eq!(state.event(&mut settings, "element_7", 0.0), Effect::default());
-        // The group dropdown jumps to the first element of its group.
-        state.event(&mut settings, "element_group", 0.0);
-        assert_eq!(state.element(), Element::Keystrokes);
-        state.event(&mut settings, "element_group", 1.0);
-        assert_eq!(state.element(), Element::Coords);
-        pick(&mut state, &mut settings, 5);
-        assert_eq!(state.element(), Element::Chunk);
-        // Picking changes nothing but the editor's target.
-        assert!(!pick(&mut state, &mut settings, 1).save);
-        assert_eq!(state.element(), Element::Cps);
-        // The patch shows the open page and which element dropdown is on view.
-        let p = patch(&settings, &state);
-        assert!(p.contains("\"#grp_0\":true") && p.contains("\"#grp_1\":false"), "{p}");
-        assert!(p.contains("\"#tab_0_on\":true") && p.contains("\"#tab_1_on\":false"), "{p}");
-        // Each element's own options show for that element only.
-        assert!(p.contains("\"#sec_counter\":true") && p.contains("\"#sec_cps\":true"), "{p}");
-        assert!(p.contains("\"#sec_keys\":false") && p.contains("\"#sec_other\":true"), "{p}");
-        pick(&mut state, &mut settings, 2);
-        let fps = patch(&settings, &state);
-        assert!(fps.contains("\"#sec_counter\":true") && fps.contains("\"#sec_cps\":false"), "{fps}");
-        pick(&mut state, &mut settings, 0);
-        let keys = patch(&settings, &state);
-        assert!(keys.contains("\"#sec_keys\":true") && keys.contains("\"#sec_counter\":false"), "{keys}");
-        // The border's rows show only while the edited element's border is on, and that follows the element.
-        pick(&mut state, &mut settings, 1);
-        assert!(patch(&settings, &state).contains("\"#border_on\":false,\"#border_off\":true"));
-        state.event(&mut settings, "box_border", 1.0);
-        assert!(settings.style(Element::Cps).border);
-        assert!(patch(&settings, &state).contains("\"#border_on\":true,\"#border_off\":false"));
-        pick(&mut state, &mut settings, 2);
-        assert!(patch(&settings, &state).contains("\"#border_on\":false"), "FPS has its own border switch");
-        pick(&mut state, &mut settings, 0);
-        let keys = patch(&settings, &state);
-        assert!(keys.contains("\"#sec_border\":false") && keys.contains("\"#sec_border_keys\":true"), "Keystrokes has its own placement of the card");
-        assert!(keys.contains("\"#sec_other\":false"), "{keys}");
-        pick(&mut state, &mut settings, 3);
-        assert!(patch(&settings, &state).contains("\"#sec_keys\":false"));
-        pick(&mut state, &mut settings, 1);
-        // Every element can be reached through its group's dropdown, and the dropdowns show it.
-        for (g, group) in Element::GROUPS.iter().enumerate() {
-            assert!(group.elements.len() <= 8 && group.elements.len() == group.labels.len());
-            for (at, element) in group.elements.iter().enumerate() {
-                assert_eq!(element.group_position(), (g, at));
-                state.event(&mut settings, &format!("element_{g}"), at as f32);
-                assert_eq!(state.element(), *element);
-            }
-        }
-        assert_eq!(Element::GROUPS.iter().map(|g| g.elements.len()).sum::<usize>(), Element::COUNT - 2, "all but the retired Arrow counter and Waypoints");
-        // Armor status shows its own cards, and the usual ones go.
-        pick(&mut state, &mut settings, Element::Armor.index());
-        let armor = patch(&settings, &state);
-        assert!(armor.contains("\"#sec_armor\":true"), "{armor}");
-        // On the Style page it also swaps the document; on the other pages it does not.
-        let style = crate::menu_controls::TABS.iter().position(|t| *t == "Style").unwrap();
-        state.event(&mut settings, &format!("tab_{style}"), 1.0);
-        state.take_tab_changed();
-        pick(&mut state, &mut settings, 0);
-        assert!(state.take_tab_changed(), "leaving Armor status on Style sends the usual document");
-        pick(&mut state, &mut settings, Element::Armor.index());
-        assert!(state.take_tab_changed());
-        assert_ne!(menu::document_index(style, Element::Armor.index()), menu::document_index(style, 0));
-        assert_eq!(menu::document_index(0, Element::Armor.index()), 0);
-    }
-
-    #[test]
     fn the_style_page_sends_only_the_cards_of_the_element_edited() {
         let documents: Vec<String> = (0..crate::menu_controls::DOC_LENS.len()).map(menu::document_text).collect();
         let style = crate::menu_controls::TABS.iter().position(|t| *t == "Style").unwrap();
@@ -2823,40 +2630,6 @@ mod tests {
         assert!(state.take_tab_changed());
         pick(&mut state, &mut settings, Element::Food.index());
         assert!(!state.take_tab_changed(), "Reach and Saturation share a document");
-    }
-
-    #[test]
-    fn the_world_blurs_and_dims_behind_the_menu_except_while_moving() {
-        let mut settings = Settings { new_menu: false, ..Settings::default() };
-        let mut state = PanelState::default();
-        let whole = build(&settings, &state);
-        assert!(whole.contains("\"transitions\":{\"#world_blur\":{\"duration\":0.25,\"from\":0,\"exit\":0}"), "{whole}");
-        assert!(whole.contains("\"#world_brightness\":{\"duration\":0.25,\"from\":1,\"exit\":1}"), "{whole}");
-        let p = patch(&settings, &state);
-        assert!(p.contains("\"#world_blur\":4") && p.contains("\"#world_brightness\":0.8"), "{p}");
-        state.moving = true;
-        let m = patch(&settings, &state);
-        assert!(m.contains("\"#world_blur\":0") && m.contains("\"#world_brightness\":1,"), "{m}");
-    }
-
-    #[test]
-    fn the_move_bar_fades_while_an_element_is_held() {
-        let mut settings = Settings { new_menu: false, ..Settings::default() };
-        let mut state = PanelState::default();
-        state.event(&mut settings, "move", 1.0);
-        assert!(state.moving && !state.dragging);
-        let whole = build(&settings, &state);
-        assert!(whole.contains("\"#move_alpha\":{\"duration\""), "{whole}");
-        assert!(patch(&settings, &state).contains("\"#move_alpha\":1"));
-        // Held: the bar is out of the way, and it is not there to be pressed.
-        state.dragging = true;
-        assert!(patch(&settings, &state).contains("\"#move_alpha\":0"));
-        state.event(&mut settings, "move_done", 1.0);
-        assert!(state.moving);
-        // Let go: the bar is back, and Done ends the move.
-        state.dragging = false;
-        state.event(&mut settings, "move_done", 1.0);
-        assert!(!state.moving);
     }
 
     #[test]
@@ -3053,6 +2826,101 @@ mod tests {
         next.event(&mut settings, "group_general", 1.0);
         assert!(settings.menu_prefs.flipped.is_empty());
         assert!(!next.section_collapsed(6, "group_general", false));
+    }
+
+    #[test]
+    fn the_mods_grid_searches_filters_sorts_and_keeps_favorites() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        let all = crate::menu_controls::MODS.len();
+        assert_eq!(state.grid_order(&settings).len(), all);
+        // Search: words match the card's name, every word must.
+        state.field(&mut settings, "module_search", "chunk", true);
+        let found = state.grid_order(&settings);
+        assert!(!found.is_empty() && found.len() < all);
+        assert!(found.iter().all(|n| crate::menu_controls::MODS[*n].1.contains("chunk") || crate::menu_controls::MODS[*n].0.contains("chunk")));
+        state.field(&mut settings, "module_search", "zzzz", true);
+        assert!(state.grid_order(&settings).is_empty());
+        state.field(&mut settings, "module_search", "", true);
+        // A star adds the card to Favorites and a second press takes it off; the Favorites chip shows only starred cards.
+        let (id, ..) = crate::menu_controls::MODS[3];
+        assert!(state.event(&mut settings, &format!("fav_{id}"), 1.0).save);
+        assert_eq!(settings.favorites, vec![id.to_owned()]);
+        state.event(&mut settings, "flt_5", 1.0);
+        assert_eq!(state.grid_order(&settings), vec![3]);
+        state.event(&mut settings, &format!("fav_{id}"), 0.0);
+        assert!(settings.favorites.is_empty() && state.grid_order(&settings).is_empty());
+        // The chips by category, and On.
+        state.event(&mut settings, "flt_2", 1.0);
+        assert!(state.grid_order(&settings).iter().all(|n| crate::menu_controls::MODS[*n].2 == 0));
+        state.event(&mut settings, "flt_1", 1.0);
+        let on = state.grid_order(&settings);
+        assert_eq!(on.len(), state.grid_enabled(&settings));
+        // Sort: A to Z orders by name; On first lists the mods that are on before the others.
+        state.event(&mut settings, "flt_0", 1.0);
+        state.event(&mut settings, "sort_1", 1.0);
+        assert_eq!(state.grid_sort(), 1);
+        let names: Vec<&str> = state.grid_order(&settings).iter().map(|n| crate::menu_controls::MODS[*n].1).collect();
+        assert!(names.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    #[test]
+    fn a_hidden_card_leaves_the_grid_shows_under_the_hidden_chip_and_returns_when_unhidden() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        let all = crate::menu_controls::MODS.len();
+        let (id, ..) = crate::menu_controls::MODS[3];
+        assert!(state.event(&mut settings, &format!("hide_{id}"), 1.0).save);
+        assert_eq!(settings.hidden_mods, vec![id.to_owned()]);
+        assert_eq!(state.grid_order(&settings).len(), all - 1);
+        assert!(!state.grid_order(&settings).contains(&3));
+        state.event(&mut settings, "flt_6", 1.0);
+        assert_eq!(state.grid_order(&settings), vec![3]);
+        // Unhiding the last hidden card leaves the empty Hidden chip for All.
+        state.event(&mut settings, &format!("hide_{id}"), 1.0);
+        assert!(settings.hidden_mods.is_empty());
+        assert_eq!(state.grid_filter(), 0);
+        assert_eq!(state.grid_order(&settings).len(), all);
+    }
+
+    #[test]
+    fn dropping_a_card_stores_a_custom_order_that_the_grid_follows_and_back_to_built_in_clears_it() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        let all = crate::menu_controls::MODS.len();
+        let first = crate::menu_controls::MODS[0].0;
+        let before: Vec<usize> = state.grid_order(&settings);
+        assert_eq!(before, (0..all).collect::<Vec<_>>());
+        // Card 0 dropped at the third place.
+        assert!(state.event(&mut settings, &format!("move_{first}"), 2.0).save);
+        let order = state.grid_order(&settings);
+        assert_eq!(order.len(), all);
+        assert_eq!(order[2], 0);
+        assert_eq!(&order[..2], &[1, 2]);
+        assert_eq!(settings.card_order.len(), all);
+        // Dropped back at the start, the order is the built-in one again and nothing is stored.
+        state.event(&mut settings, &format!("move_{first}"), 0.0);
+        assert!(settings.card_order.is_empty());
+        assert_eq!(state.grid_order(&settings), before);
+    }
+
+    #[test]
+    fn a_drop_in_a_filtered_grid_keeps_the_hidden_cards_in_their_places() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        state.event(&mut settings, "flt_2", 1.0);
+        let shown = state.grid_order(&settings);
+        assert!(shown.len() > 2);
+        let (a, b) = (shown[0], shown[1]);
+        state.event(&mut settings, &format!("move_{}", crate::menu_controls::MODS[a].0), 1.0);
+        let now = state.grid_order(&settings);
+        assert_eq!((now[0], now[1]), (b, a));
+        // Cards outside the filter did not move relative to each other.
+        state.event(&mut settings, "flt_0", 1.0);
+        let full = state.grid_order(&settings);
+        let outside: Vec<usize> = full.iter().copied().filter(|n| !shown.contains(n)).collect();
+        let builtin_outside: Vec<usize> = (0..full.len()).filter(|n| !shown.contains(n)).collect();
+        assert_eq!(outside, builtin_outside);
     }
 
     #[test]
@@ -3302,106 +3170,4 @@ mod tests {
         assert_eq!(state.transparency, 50);
     }
 
-    #[test]
-    fn a_hidden_card_leaves_the_grid_shows_under_the_hidden_chip_and_returns_when_unhidden() {
-        let mut settings = Settings { new_menu: false, ..Settings::default() };
-        let mut state = PanelState::default();
-        let all = crate::menu_controls::MODS.len();
-        let (id, ..) = crate::menu_controls::MODS[3];
-        assert!(state.event(&mut settings, &format!("hide_{id}"), 1.0).save);
-        assert_eq!(settings.hidden_mods, vec![id.to_owned()]);
-        assert_eq!(state.grid_order(&settings).len(), all - 1);
-        assert!(!state.grid_order(&settings).contains(&3));
-        state.event(&mut settings, "flt_6", 1.0);
-        assert_eq!(state.grid_order(&settings), vec![3]);
-        // Unhiding the last hidden card leaves the empty Hidden chip for All.
-        state.event(&mut settings, &format!("hide_{id}"), 1.0);
-        assert!(settings.hidden_mods.is_empty());
-        assert_eq!(state.grid_filter(), 0);
-        assert_eq!(state.grid_order(&settings).len(), all);
-    }
-
-    #[test]
-    fn dropping_a_card_stores_a_custom_order_that_the_grid_follows_and_back_to_built_in_clears_it() {
-        let mut settings = Settings { new_menu: false, ..Settings::default() };
-        let mut state = PanelState::default();
-        let all = crate::menu_controls::MODS.len();
-        let first = crate::menu_controls::MODS[0].0;
-        let before: Vec<usize> = state.grid_order(&settings);
-        assert_eq!(before, (0..all).collect::<Vec<_>>());
-        // Card 0 dropped at the third place.
-        assert!(state.event(&mut settings, &format!("move_{first}"), 2.0).save);
-        let order = state.grid_order(&settings);
-        assert_eq!(order.len(), all);
-        assert_eq!(order[2], 0);
-        assert_eq!(&order[..2], &[1, 2]);
-        assert_eq!(settings.card_order.len(), all);
-        // Dropped back at the start, the order is the built-in one again and nothing is stored.
-        state.event(&mut settings, &format!("move_{first}"), 0.0);
-        assert!(settings.card_order.is_empty());
-        assert_eq!(state.grid_order(&settings), before);
-    }
-
-    #[test]
-    fn a_drop_in_a_filtered_grid_keeps_the_hidden_cards_in_their_places() {
-        let mut settings = Settings { new_menu: false, ..Settings::default() };
-        let mut state = PanelState::default();
-        state.event(&mut settings, "flt_2", 1.0);
-        let shown = state.grid_order(&settings);
-        assert!(shown.len() > 2);
-        let (a, b) = (shown[0], shown[1]);
-        state.event(&mut settings, &format!("move_{}", crate::menu_controls::MODS[a].0), 1.0);
-        let now = state.grid_order(&settings);
-        assert_eq!((now[0], now[1]), (b, a));
-        // Cards outside the filter did not move relative to each other.
-        state.event(&mut settings, "flt_0", 1.0);
-        let full = state.grid_order(&settings);
-        let outside: Vec<usize> = full.iter().copied().filter(|n| !shown.contains(n)).collect();
-        let builtin_outside: Vec<usize> = (0..full.len()).filter(|n| !shown.contains(n)).collect();
-        assert_eq!(outside, builtin_outside);
-    }
-
-    #[test]
-    fn the_mods_grid_searches_filters_sorts_and_keeps_favorites() {
-        let mut settings = Settings { new_menu: false, ..Settings::default() };
-        let mut state = PanelState::default();
-        let all = crate::menu_controls::MODS.len();
-        assert_eq!(state.grid_order(&settings).len(), all);
-        // Search: words match the card's name, every word must.
-        state.field(&mut settings, "module_search", "chunk", true);
-        let found = state.grid_order(&settings);
-        assert!(!found.is_empty() && found.len() < all);
-        assert!(found.iter().all(|n| crate::menu_controls::MODS[*n].1.contains("chunk") || crate::menu_controls::MODS[*n].0.contains("chunk")));
-        state.field(&mut settings, "module_search", "zzzz", true);
-        assert!(state.grid_order(&settings).is_empty());
-        state.field(&mut settings, "module_search", "", true);
-        // A star adds the card to Favorites and a second press takes it off; the Favorites chip shows only starred cards.
-        let (id, ..) = crate::menu_controls::MODS[3];
-        assert!(state.event(&mut settings, &format!("fav_{id}"), 1.0).save);
-        assert_eq!(settings.favorites, vec![id.to_owned()]);
-        state.event(&mut settings, "flt_5", 1.0);
-        assert_eq!(state.grid_order(&settings), vec![3]);
-        state.event(&mut settings, &format!("fav_{id}"), 0.0);
-        assert!(settings.favorites.is_empty() && state.grid_order(&settings).is_empty());
-        // The chips by category, and On.
-        state.event(&mut settings, "flt_2", 1.0);
-        assert!(state.grid_order(&settings).iter().all(|n| crate::menu_controls::MODS[*n].2 == 0));
-        state.event(&mut settings, "flt_1", 1.0);
-        let on = state.grid_order(&settings);
-        assert_eq!(on.len(), state.grid_enabled(&settings));
-        // Sort: A to Z orders by name; On first lists the mods that are on before the others.
-        state.event(&mut settings, "flt_0", 1.0);
-        state.event(&mut settings, "sort_1", 1.0);
-        assert_eq!(state.grid_sort(), 1);
-        let names: Vec<&str> = state.grid_order(&settings).iter().map(|n| crate::menu_controls::MODS[*n].1).collect();
-        assert!(names.windows(2).all(|w| w[0] <= w[1]));
-        // The page sends the grid and its order, and patches change only the order.
-        state.event(&mut settings, "tab_0", 1.0);
-        let built: serde_json::Value = serde_json::from_str(&build(&settings, &state)).unwrap();
-        assert_eq!(built["surface"]["collections"]["modules"]["order"].as_array().map(Vec::len), Some(all));
-        state.field(&mut settings, "module_search", "zzzz", true);
-        let patched: serde_json::Value = serde_json::from_str(&patch(&settings, &state)).unwrap();
-        assert_eq!(patched["collection_order"]["modules"].as_array().map(Vec::len), Some(0));
-        assert_eq!(patched["bindings"]["#empty"], true);
-    }
 }
