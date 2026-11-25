@@ -328,7 +328,7 @@ pub fn uses_scene(settings: &Settings, state: &PanelState, tab: usize) -> bool {
     if tab == MODS_PAGE {
         return true;
     }
-    (CONVERTED.contains(&tab) || tab == WAYPOINTS_PAGE || tab == CREDITS_PAGE) && state.picker_view().is_none()
+    CONVERTED.contains(&tab) || ((tab == WAYPOINTS_PAGE || tab == CREDITS_PAGE) && state.picker_view().is_none())
 }
 
 /// The panel the HUD editor's chrome draws in while elements are moved: the same scene node as the pages, with the
