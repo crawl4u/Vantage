@@ -3137,10 +3137,12 @@ impl State {
                         crate::gui::Action::EventValue(id, value) => {
                             let mut changed = self.panel.event(&mut self.settings, &id, value);
                             // A drag sends a value every frame. The page is drawn from the toolkit's own scene, so its
-                            // document need not be sent again for each one (a new document drops the held button), and
-                            // the file is written once, when the slider is let go.
+                            // document need not be sent again for each one, and the file is written once, when the slider
+                            // is let go.
                             if self.gui.dragging() {
-                                changed.republish = false;
+                                // The blur and dimming behind the menu are part of the page's document, so they are patched on
+                                // every step; everything else is drawn from the settings and needs no patch.
+                                changed.republish &= matches!(id.as_str(), "gp_blur" | "gp_blur_dim" | "gp_blur_sat");
                                 changed.save = false;
                             }
                             effect = effect.merge(changed);
