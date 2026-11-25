@@ -116,6 +116,8 @@ pub const THEMES: usize = 103;
 const WARDROBE: usize = 104;
 const PREFERENCES: usize = 105;
 const CHANGELOG: usize = 106;
+/// The page of screen effects (fog, damage tint, motion blur).
+const EFFECTS: usize = 107;
 
 /// A sidebar entry as `(target, title, icon, active)`: a tab number, or a number from `VIRTUAL_BASE` up.
 pub type GuiEntry = (usize, &'static str, Glyph, bool);
@@ -136,6 +138,7 @@ pub fn gui_sidebar(tab: usize, virt: Option<usize>) -> Vec<(&'static str, Vec<Gu
                 entry(KEYBINDS, "Keybinds", Art::Keyboard.into()),
                 entry(SCREENSHOTS, "Screenshots", Glyph::Line("camera")),
                 entry(17, "Waypoints", Glyph::Line("map-pin")),
+                entry(EFFECTS, "Effects", Art::Lightning01.into()),
                 entry(26, "Sharing", Art::Cloud.into()),
             ],
         ),
@@ -145,6 +148,42 @@ pub fn gui_sidebar(tab: usize, virt: Option<usize>) -> Vec<(&'static str, Vec<Gu
         ),
         ("Vantage", vec![entry(CHANGELOG, "Changelog", Art::Refresh.into()), entry(8, "Credits", Art::Star.into())]),
     ]
+}
+
+/// The Effects page: a section for each effect, its switch first.
+fn effects_view<R>(settings: &Settings, state: &PanelState, f: &mut dyn FnMut(&PageView<'_>) -> R) -> R {
+    use crate::effects::{CONTROLS as FX, Kind as FxKind};
+    let defaults = Settings::default();
+    // A choice opens its list of values on press, so its control is declared under its own id.
+    let ids: Vec<String> = FX.iter().map(|c| if matches!(c.kind, FxKind::Choice) { format!("choose_{}", c.id) } else { c.id.to_owned() }).collect();
+    let opts: Vec<Opt<'_>> = FX
+        .iter()
+        .zip(&ids)
+        .map(|(c, id)| {
+            let value = settings.effects.value(c.id).unwrap_or(Value::Toggle(false));
+            let changed = !same(&value, &defaults.effects.value(c.id).unwrap_or(Value::Toggle(false)));
+            let kind = match value {
+                Value::Toggle(on) => options::Kind::Toggle { on },
+                Value::Slider(v, min, max, step) => options::Kind::Slider { value: v as f32, min: min as f32, max: max as f32, step: step as f32 },
+                Value::Choice(selected, names) => options::Kind::Choice { options: names, selected: selected.min(names.len().saturating_sub(1)) },
+                _ => options::Kind::Info,
+            };
+            Opt { id, label: c.label, help: (!c.help.is_empty()).then_some(c.help), kind, changed }
+        })
+        .collect();
+    let mut groups: Vec<Group<'_>> = Vec::new();
+    let mut start = 0;
+    for end in 1..=FX.len() {
+        if end == FX.len() || FX[end].section != FX[start].section {
+            groups.push(Group { title: FX[start].section, collapsed: state.section_collapsed(EFFECTS, &options::group_id(FX[start].section), false), options: &opts[start..end] });
+            start = end;
+        }
+    }
+    let popup = state.open_choice().and_then(|id| match crate::panel::value(settings, state, id) {
+        Value::Choice(selected, names) => Some(options::Popup { title: "Colour", options: names, selected: selected.min(names.len().saturating_sub(1)) }),
+        _ => None,
+    });
+    f(&PageView { title: "Effects", groups: &groups, popup: popup.as_ref(), picker: None, element: "", has_text: false })
 }
 
 /// Whether an option can be changed right now.
@@ -165,6 +204,13 @@ const DEPENDS_ON: &[(&str, &str)] = &[
     ("sat_color", "sat_overlay"),
     ("potion_color_name", "potion_formatted"),
     ("potion_color_info", "potion_formatted"),
+    ("fx_fog_start", "fx_fog_on"),
+    ("fx_fog_end", "fx_fog_on"),
+    ("fx_fog_strength", "fx_fog_on"),
+    ("fx_fog_color", "fx_fog_on"),
+    ("fx_tint_strength", "fx_tint_on"),
+    ("fx_tint_color", "fx_tint_on"),
+    ("fx_blur_strength", "fx_blur_on"),
 ];
 
 /// Whether option `id` is usable, from the switch it depends on.
@@ -177,6 +223,9 @@ pub fn display(settings: &Settings, state: &PanelState, id: &str) -> Display {
 
 /// A page the toolkit draws that no tab backs (Keybinds and Preferences split the General tab's groups).
 pub fn with_virtual<R>(settings: &Settings, state: &PanelState, page: usize, f: &mut dyn FnMut(&PageView<'_>) -> R) -> R {
+    if page == EFFECTS {
+        return effects_view(settings, state, f);
+    }
     if page == KEYBINDS || page == PREFERENCES {
         let prefs = page == PREFERENCES;
         return with_page(settings, state, KEYBINDS_PAGE, &mut |view| {
@@ -1002,6 +1051,28 @@ mod tests {
         // An element's own options come first in a section of their own.
         let coords = with_page(&settings, &{ let mut st = PanelState::default(); st.event(&mut settings.clone(), "opt_3", 1.0); st.event(&mut settings.clone(), "tab_2", 1.0); st }, 2, &mut |v| v.groups.first().map(|g| g.title.to_owned()));
         assert_eq!(coords.as_deref(), Some("Options"));
+    }
+
+    #[test]
+    fn the_effects_page_lists_every_option_in_sections_and_follows_its_switches() {
+        let mut settings = Settings::default();
+        let state = PanelState::default();
+        let ids = |settings: &Settings| with_virtual(settings, &state, EFFECTS, &mut |view| view.groups.iter().flat_map(|g| g.options.iter().map(|o| o.id.to_owned())).collect::<Vec<_>>());
+        let shown = ids(&settings);
+        for control in crate::effects::CONTROLS {
+            assert!(shown.iter().any(|id| id == control.id || *id == format!("choose_{}", control.id)), "{} is on the page", control.id);
+        }
+        let titles = with_virtual(&settings, &state, EFFECTS, &mut |view| view.groups.iter().map(|g| g.title.to_owned()).collect::<Vec<_>>());
+        assert_eq!(titles, ["Fog", "Damage tint", "Motion blur"]);
+        assert_eq!(display(&settings, &state, "fx_fog_start"), Display::Disabled, "the fog's options wait for its switch");
+        settings.effects.fog_on = true;
+        assert_eq!(display(&settings, &state, "fx_fog_start"), Display::Shown);
+        // A slider moved in the menu reaches the settings, and a reset restores the default.
+        let mut panel = PanelState::default();
+        panel.event(&mut settings, "fx_fog_end", 200.0);
+        assert_eq!(settings.effects.fog_end, 200.0);
+        panel.event(&mut settings, "fx_fog_end_reset", 1.0);
+        assert_eq!(settings.effects.fog_end, crate::effects::EffectSettings::default().fog_end);
     }
 
     #[test]

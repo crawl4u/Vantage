@@ -733,8 +733,22 @@ macro_rules! refuse {
 }
 refuse!(
     action_filter, events,
-    render, screen, sound_handling, teleport_handling
+    screen, sound_handling, teleport_handling
 );
+
+impl vantage::host::render::Api for Frame<'_> {
+    fn register_pass(&mut self, spec: &vantage::host::render::PassSpec) -> Result<(), String> {
+        self.draw.register_pass(spec)
+    }
+
+    fn remove_pass(&mut self, name: &str) -> Result<(), String> {
+        self.draw.remove_pass(name)
+    }
+
+    fn update_pass(&mut self, name: &str, enabled: bool, params: &[f32]) -> Result<(), String> {
+        self.draw.update_pass(name, enabled, params)
+    }
+}
 
 impl drawing::Api for Frame<'_> {
     fn capabilities(&mut self) -> drawing::Permissions {

@@ -10,7 +10,7 @@ use mod_render::{
     retained::{self as domain, Store},
 };
 use std::sync::Arc;
-use vantage::host::{drawing as wit, masks as wit_masks};
+use vantage::host::{drawing as wit, masks as wit_masks, render as render_wit};
 
 /// The committed drawing, shared with the scene publisher.
 #[derive(Clone, Default, Resource)]
@@ -30,6 +30,8 @@ pub(super) struct NativeDrawing {
     /// Calls this frame: geometry, create, update, group, remove.
     calls: [u32; 5],
     errors_logged: u32,
+    /// The post passes Vantage registered, which stay until it removes them.
+    passes: Vec<mod_render::Pass>,
 }
 
 impl Default for NativeDrawing {
@@ -43,6 +45,7 @@ impl Default for NativeDrawing {
             changed: false,
             calls: [0; 5],
             errors_logged: 0,
+            passes: Vec::new(),
         }
     }
 }
@@ -100,6 +103,76 @@ impl NativeDrawing {
         self.masks.begin();
     }
 
+    /// Registers or replaces a post pass: the shader is checked and composed here, and an unchanged one is left alone.
+    pub(super) fn register_pass(&mut self, spec: &render_wit::PassSpec) -> Result<(), String> {
+        if !mod_render::pass_name_valid(&spec.name) {
+            return Err("invalid pass name".into());
+        }
+        let existing = self.passes.iter().position(|pass| pass.name == spec.name);
+        if let Some(at) = existing
+            && *self.passes[at].source == *spec.source
+            && self.passes[at].depth == spec.depth
+        {
+            if self.passes[at].order != spec.order {
+                self.passes[at].order = spec.order;
+                self.changed = true;
+            }
+            return Ok(());
+        }
+        if existing.is_none() && self.passes.len() >= mod_api::MAX_RENDER_PASSES {
+            return Err("render pass budget exhausted".into());
+        }
+        let shader = mod_render::shader::compose_masked(&spec.source, spec.depth, 0)?;
+        let mut pass = mod_render::Pass {
+            name: spec.name.clone(),
+            order: spec.order,
+            depth: spec.depth,
+            masks: Vec::new(),
+            source: spec.source.as_str().into(),
+            shader: shader.into(),
+            revision: mod_render::next_owner(),
+            enabled: true,
+            params: [0.0; mod_api::MAX_PASS_PARAMS],
+        };
+        match existing {
+            Some(at) => {
+                pass.enabled = self.passes[at].enabled;
+                pass.params = self.passes[at].params;
+                self.passes[at] = pass;
+            }
+            None => self.passes.push(pass),
+        }
+        self.changed = true;
+        Ok(())
+    }
+
+    /// Switches a registered pass on or off and sets its parameters.
+    pub(super) fn update_pass(&mut self, name: &str, enabled: bool, params: &[f32]) -> Result<(), String> {
+        if params.len() > mod_api::MAX_PASS_PARAMS || !params.iter().all(|value| value.is_finite()) {
+            return Err("pass params must be at most 16 finite values".into());
+        }
+        let mut values = [0.0; mod_api::MAX_PASS_PARAMS];
+        values[..params.len()].copy_from_slice(params);
+        let pass = self.passes.iter_mut().find(|pass| pass.name == name).ok_or_else(|| "unknown render pass".to_owned())?;
+        if pass.enabled != enabled || pass.params != values {
+            pass.enabled = enabled;
+            pass.params = values;
+            self.changed = true;
+        }
+        Ok(())
+    }
+
+    /// Removes a registered pass.
+    pub(super) fn remove_pass(&mut self, name: &str) -> Result<(), String> {
+        let before = self.passes.len();
+        self.passes.retain(|pass| pass.name != name);
+        if self.passes.len() == before {
+            return Err("unknown render pass".into());
+        }
+        self.changed = true;
+        Ok(())
+    }
+
     /// Publishes what the frame drew, bumping the generation only when something changed.
     pub(super) fn finish(&mut self) -> Option<NativeRenderOutput> {
         self.store.commit();
@@ -119,6 +192,8 @@ impl NativeDrawing {
             return None;
         }
         self.changed = false;
+        self.output.passes = self.passes.iter().filter(|pass| pass.enabled).cloned().collect();
+        self.output.passes.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
         self.output.retained = retained;
         self.output.masks = masks;
         self.generation = mod_render::next_owner();
@@ -387,5 +462,48 @@ impl wit_masks::Api for NativeDrawing {
         });
         self.changed = true;
         self.masks.set_style(handle(mask), style).map_err(mask_error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(def: &vantage::effects::PassDef) -> render_wit::PassSpec {
+        render_wit::PassSpec { name: def.name.to_owned(), order: def.order, source: def.source.to_owned(), depth: def.depth }
+    }
+
+    #[test]
+    fn every_effect_shader_is_accepted_by_the_host_and_publishes_when_switched_on() {
+        let mut drawing = NativeDrawing::default();
+        for def in vantage::effects::PASSES {
+            drawing.register_pass(&spec(&def)).unwrap_or_else(|error| panic!("{} was refused: {error}", def.name));
+        }
+        // Registering again with the same shader changes nothing; an unknown pass cannot be updated.
+        drawing.begin();
+        let first = drawing.finish().expect("the registration publishes");
+        assert_eq!(first.output.passes.len(), 3, "a pass starts on until the mod updates it");
+        assert!(drawing.update_pass("nope", true, &[]).is_err());
+        drawing.update_pass("vantage_tint", false, &[]).unwrap();
+        drawing.update_pass("vantage_blur", false, &[]).unwrap();
+        drawing.update_pass("vantage_fog", true, &[24.0, 96.0, 0.6, 0.5, 0.6, 0.9]).unwrap();
+        drawing.begin();
+        let on = drawing.finish().expect("switching passes publishes");
+        assert_eq!(on.output.passes.len(), 1);
+        assert_eq!(on.output.passes[0].name, "vantage_fog");
+        assert!(on.output.passes[0].depth);
+        drawing.begin();
+        assert!(drawing.finish().is_none(), "an unchanged frame publishes nothing");
+        drawing.remove_pass("vantage_fog").unwrap();
+        assert!(drawing.remove_pass("vantage_fog").is_err());
+    }
+
+    #[test]
+    fn a_bad_shader_or_name_is_refused() {
+        let mut drawing = NativeDrawing::default();
+        let bad = render_wit::PassSpec { name: "Bad Name".into(), order: 0, source: "fn effect(uv: vec2<f32>) -> vec3<f32> { return scene(uv); }".into(), depth: false };
+        assert!(drawing.register_pass(&bad).is_err());
+        let broken = render_wit::PassSpec { name: "broken".into(), order: 0, source: "fn effect(uv: vec2<f32>) -> vec3<f32> { return nothing; }".into(), depth: false };
+        assert!(drawing.register_pass(&broken).is_err());
     }
 }

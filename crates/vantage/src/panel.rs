@@ -1771,6 +1771,7 @@ impl PanelState {
             "guides" => settings.show_guides = on,
             "menu_light" => settings.menu_light = on,
             _ if settings.menu_prefs.set(id, on) => {}
+            _ if settings.effects.set(id, f64::from(value)) => {}
             "show_mouse" => settings.show_mouse = on,
             "show_space" => settings.show_space = on,
             "cps_mode" => settings.cps_mode = CpsMode::from_index(index),
@@ -2190,6 +2191,7 @@ pub(crate) fn value<'a>(s: &'a Settings, state: &'a PanelState, id: &str) -> Val
         "item_delay_fix" => Value::Toggle(s.item_delay_fix),
         "guides" => Value::Toggle(s.show_guides),
         "menu_light" => Value::Toggle(s.menu_light),
+        _ if crate::effects::EffectSettings::is_control(id) => s.effects.value(id).unwrap_or(Value::Toggle(false)),
         _ if s.menu_prefs.get(id).is_some() => Value::Toggle(s.menu_prefs.get(id).unwrap_or(false)),
         // The Config page; a button with no text yet keeps its generated label.
         "cfg_out" => Value::Text(&state.setups.code),

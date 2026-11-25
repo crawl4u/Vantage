@@ -69,14 +69,19 @@ pub(crate) fn update_overlay(
 /// Scene depth becomes sampleable once a mod holds both render grants.
 pub(super) fn grant_depth_sampling(
     runtime: Option<Res<super::ModRuntime>>,
+    native: Option<Res<super::vantage::NativeRenderOutput>>,
     mut cameras: Query<&mut Camera3d, With<FlyCamera>>,
 ) {
-    if !runtime.is_some_and(|runtime| {
-        (0..runtime.hosts.host_count()).any(|index| {
-            let grants = runtime.hosts.host(index).grants();
-            grants.render && grants.render_depth
+    // Native Vantage holds every grant, so a pass of its that reads depth is enough.
+    let native_depth = native.is_some_and(|native| native.output.passes.iter().any(|pass| pass.depth));
+    if !native_depth
+        && !runtime.is_some_and(|runtime| {
+            (0..runtime.hosts.host_count()).any(|index| {
+                let grants = runtime.hosts.host(index).grants();
+                grants.render && grants.render_depth
+            })
         })
-    }) {
+    {
         return;
     }
     for mut camera in &mut cameras {

@@ -170,6 +170,10 @@ struct MonumentState {
 
 #[derive(Default)]
 struct State {
+    /// The screen effects' passes and what they follow.
+    fx: crate::effects::Driver,
+    /// When the effects were last stepped, in the mod's own seconds.
+    fx_clock: f64,
     settings: Settings,
     panel: PanelState,
     /// The Mods page on the Vantage GUI toolkit.
@@ -1013,6 +1017,7 @@ impl State {
             return;
         }
         self.sync_fullbright();
+        self.sync_effects();
         self.sync_hurt();
         self.sync_gameplay();
         self.sync_cursor();
@@ -1116,6 +1121,63 @@ impl State {
         let draw_calls = if heavy || !crate::hive_host::fuel_allows(crate::fuel::Stage::Drawings) { DRAW_CALLS_BUSY } else { DRAW_CALLS };
         self.sync_drawings(draw_calls);
         self.publish_hud();
+    }
+
+    /// The screen effects: their passes are registered when the first is switched on, and each frame the ones whose
+    /// switch or parameters changed are updated. A hurt and the turn of the view are read only while they are wanted.
+    fn sync_effects(&mut self) {
+        let fx = self.settings.effects.clone();
+        let dt = (self.clock - self.fx_clock) as f32;
+        self.fx_clock = self.clock;
+        if !fx.any() && !self.fx.registered {
+            return;
+        }
+        if fx.tint_on {
+            for _ in 0..2 {
+                let Ok(events) = crate::hive_host::counted(|| player_state::read_combat(self.fx.combat_after, 4)) else { break };
+                let full = events.len() >= 4;
+                for event in &events {
+                    self.fx.combat_after = self.fx.combat_after.max(event.sequence);
+                    if event.local && matches!(event.kind, player_state::CombatKind::Hurt) {
+                        self.fx.hurt();
+                    }
+                }
+                if !full {
+                    break;
+                }
+            }
+        }
+        let view = if fx.blur_on {
+            match crate::hive_host::counted(|| player_state::read_motion()) {
+                Ok(Some(motion)) => Some([motion.yaw, motion.pitch]),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        self.fx.step(dt, view);
+        if !self.fx.registered && !self.fx.refused {
+            for def in crate::effects::PASSES {
+                let spec = render::PassSpec { name: def.name.to_owned(), order: def.order, source: def.source.to_owned(), depth: def.depth };
+                if let Err(error) = render::register_pass(&spec) {
+                    self.fx.refused = true;
+                    let clean: String = error.chars().filter(|c| !c.is_control()).take(100).collect();
+                    let _ = host_hud::local_message(&format!("Vantage: the screen effects are off. ({clean})"));
+                    return;
+                }
+            }
+            self.fx.registered = true;
+        }
+        if self.fx.refused {
+            return;
+        }
+        for (name, enabled, params) in self.fx.changes(&fx) {
+            if render::update_pass(name, enabled, &params).is_err() {
+                // The host forgot the passes (a new connection): they are registered again next frame.
+                self.fx.reset();
+                break;
+            }
+        }
     }
 
     /// Tells the host when fullbright is switched on or off. The host keeps the override, so this

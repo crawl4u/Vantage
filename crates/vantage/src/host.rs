@@ -756,6 +756,39 @@ pub mod render {
 
     /// The native implementation of this module's imports; every method refuses by default.
     pub trait Api {
+        fn register_pass(&mut self, spec: &PassSpec) -> Result<(), String> {
+            let _ = spec;
+            Err("not available in the native client yet".to_owned())
+        }
+        fn remove_pass(&mut self, name: &str) -> Result<(), String> {
+            let _ = name;
+            Err("not available in the native client yet".to_owned())
+        }
+        fn update_pass(&mut self, name: &str, enabled: bool, params: &[f32]) -> Result<(), String> {
+            let _ = (name, enabled, params);
+            Err("not available in the native client yet".to_owned())
+        }
+    }
+
+    pub fn register_pass(spec: &PassSpec) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { mod_api::handled_player_mod::cinnabar::extension::render::register_pass(spec) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::register_pass(host, spec)) }
+    }
+
+    pub fn remove_pass(name: &str) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { mod_api::handled_player_mod::cinnabar::extension::render::remove_pass(name) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::remove_pass(host, name)) }
+    }
+
+    pub fn update_pass(name: &str, enabled: bool, params: &[f32]) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { mod_api::handled_player_mod::cinnabar::extension::render::update_pass(name, enabled, params) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::update_pass(host, name, enabled, params)) }
     }
 }
 

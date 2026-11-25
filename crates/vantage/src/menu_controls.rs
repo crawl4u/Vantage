@@ -16,7 +16,7 @@ pub enum Kind {
 
 pub const TABS: [&str; 27] = ["Elements", "Layout", "Style", "Chunk borders", "Zoom", "Crosshair", "General", "Config", "Credits", "Hitboxes", "Hit color", "Time changer", "Weather changer", "Nametags", "Hurt camera", "Damage indicator", "Menu blur", "Waypoints", "Waypoint settings", "CPS limiter", "Block outline", "Markers", "Text hotkey", "Hive", "Perspective", "Glass", "Sharing"];
 
-pub const CONTROLS: [(Kind, &str, &str); 917] = [
+pub const CONTROLS: [(Kind, &str, &str); 927] = [
     (Kind::Button, "tab_0", "Elements"),
     (Kind::Button, "tab_1", "Layout"),
     (Kind::Button, "tab_2", "Style"),
@@ -935,6 +935,16 @@ pub const CONTROLS: [(Kind, &str, &str); 917] = [
     (Kind::Toggle, "pref_more_actions", "Show more actions button"),
     (Kind::Toggle, "pref_animations", "Animations"),
     (Kind::Toggle, "pref_reduce_transparency", "Reduce transparency"),
+    (Kind::Toggle, "fx_fog_on", "Fog"),
+    (Kind::Slider, "fx_fog_start", "Starts at"),
+    (Kind::Slider, "fx_fog_end", "Full at"),
+    (Kind::Slider, "fx_fog_strength", "Thickness (%)"),
+    (Kind::Choice, "fx_fog_color", "Colour"),
+    (Kind::Toggle, "fx_tint_on", "Damage tint"),
+    (Kind::Slider, "fx_tint_strength", "Strength (%)"),
+    (Kind::Choice, "fx_tint_color", "Colour"),
+    (Kind::Toggle, "fx_blur_on", "Motion blur"),
+    (Kind::Slider, "fx_blur_strength", "Strength (%)"),
 ];
 
 /// Each document's controls: the global index (into `CONTROLS`) of each of its page-local controls. A document

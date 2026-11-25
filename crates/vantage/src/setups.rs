@@ -411,6 +411,7 @@ impl Setups {
             next.menu_key = settings.menu_key.clone();
             next.menu_light = settings.menu_light;
             next.menu_prefs = settings.menu_prefs.clone();
+            next.effects = settings.effects.clone();
             next.share_skip = settings.share_skip.clone();
             // The person's own lists are not in a code, so a load must not empty them: marked spots, starred mods
             // and the colour picker's recent and saved colours.
