@@ -117,7 +117,7 @@ const WARDROBE: usize = 104;
 const PREFERENCES: usize = 105;
 const CHANGELOG: usize = 106;
 /// The page of screen effects (fog, damage tint, motion blur).
-const EFFECTS: usize = 107;
+pub const EFFECTS: usize = 107;
 /// The Profiles page: a card for each saved setup.
 pub const PROFILES: usize = 108;
 

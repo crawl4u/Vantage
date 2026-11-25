@@ -1027,13 +1027,18 @@ impl GuiMenu {
             });
         }
         let mut y = px(space::XXL * 3.0 - 6.0);
-        for (heading, entries) in menu_v2::gui_sidebar(tab, self.virt) {
+        let groups = menu_v2::gui_sidebar(tab, self.virt);
+        // The entries share the room above the player: when there are more than fit, they are set closer together.
+        let natural = groups.iter().map(|(heading, entries)| entries.len() as f32 * 28.0 + if heading.is_empty() { 0.0 } else { 18.0 } + 6.0).sum::<f32>();
+        let room = (h - px(52.0) - px(space::S) - y) / px(1.0);
+        let squeeze = (room / natural).clamp(0.7, 1.0);
+        for (heading, entries) in groups {
             if !heading.is_empty() {
                 d.text(Rect::new(px(space::XXL), y, side, px(20.0)), &heading.to_uppercase(), px(text::CAPTION.size), p.muted, Align::Start);
-                y += px(18.0);
+                y += px(18.0 * squeeze);
             }
             for (target, label, glyph, active) in entries {
-                let row = Rect::new(px(space::XL), y, side - px(space::XL * 2.0), px(26.0));
+                let row = Rect::new(px(space::XL), y, side - px(space::XL * 2.0), px(26.0 * squeeze.max(0.88)));
                 let hit = Hit::Nav(target);
                 if active {
                     d.rect(row, p.accent, Radii::all(px(RADII.sm)));
@@ -1044,9 +1049,9 @@ impl GuiMenu {
                 d.glyph(Rect::new(row.x + px(space::M), row.y, px(24.0), row.h), glyph, px(22.0), ink);
                 d.line(Rect::new(row.x + px(48.0), row.y, row.w - px(54.0), row.h), label, px(text::LABEL.size), ink, Align::Start);
                 d.region(hit, row);
-                y += px(28.0);
+                y += px(28.0 * squeeze);
             }
-            y += px(6.0);
+            y += px(6.0 * squeeze);
         }
 
         // The player at the bottom of the sidebar.
@@ -2622,6 +2627,25 @@ mod tests {
         menu.page_frame(&settings, &state, 6, Input { pressed: true, held: true, ..input(Some(at)) });
         let (_, actions) = menu.page_frame(&settings, &state, 6, input(Some(at)));
         assert!(actions.iter().any(|a| matches!(a, Action::Event(id) if id == "prof_apply_0")), "{actions:?}");
+    }
+
+    #[test]
+    fn every_sidebar_entry_fits_above_the_player() {
+        let settings = Settings::default();
+        let state = PanelState::default();
+        let mut menu = GuiMenu::default();
+        for _ in 0..120 {
+            menu.page_frame(&settings, &state, 6, input(None));
+        }
+        let (scene, _) = menu.page_frame(&settings, &state, 6, input(None));
+        let top_of = |hit: Hit| scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(hit)).map(|r| r.rect);
+        let bell = top_of(Hit::Bell).expect("the player's bell");
+        let mut last = 0.0f32;
+        for target in [0, 8, menu_v2::PROFILES, menu_v2::EFFECTS, menu_v2::THEMES] {
+            let r = top_of(Hit::Nav(target)).unwrap_or_else(|| panic!("entry {target}"));
+            last = last.max(r.bottom());
+        }
+        assert!(last <= bell.bottom() - bell.h, "the last entry ends at {last}, above the player at {}", bell.y);
     }
 
     #[test]
