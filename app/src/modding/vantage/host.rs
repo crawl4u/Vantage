@@ -272,6 +272,57 @@ impl settings::Api for Frame<'_> {
     fn save(&mut self, json: &str) -> Result<(), String> {
         std::fs::write(self.settings_file, json).map_err(|e| e.to_string())
     }
+
+    fn profile_list(&mut self) -> Result<Vec<String>, String> {
+        let root = profiles_root(self.settings_file);
+        let Ok(entries) = std::fs::read_dir(&root) else { return Ok(Vec::new()) };
+        Ok(entries.flatten().filter(|entry| entry.path().is_dir()).filter_map(|entry| entry.file_name().into_string().ok()).collect())
+    }
+
+    fn profile_read(&mut self, name: &str, file: &str) -> Result<String, String> {
+        std::fs::read_to_string(profile_file(self.settings_file, name, file)?).map_err(|e| e.to_string())
+    }
+
+    fn profile_write(&mut self, name: &str, file: &str, text: &str) -> Result<(), String> {
+        let path = profile_file(self.settings_file, name, file)?;
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        }
+        // Written beside and renamed over, so a crash cannot leave half a profile.
+        let temp = path.with_extension("tmp");
+        std::fs::write(&temp, text).map_err(|e| e.to_string())?;
+        std::fs::rename(&temp, &path).map_err(|e| e.to_string())
+    }
+
+    fn profile_remove(&mut self, name: &str) -> Result<(), String> {
+        let folder = profile_file(self.settings_file, name, vantage::profile_store::SETTINGS_FILE)?;
+        match folder.parent() {
+            Some(folder) => std::fs::remove_dir_all(folder).map_err(|e| e.to_string()),
+            None => Err("no such profile".to_owned()),
+        }
+    }
+
+    fn profile_rename(&mut self, from: &str, to: &str) -> Result<(), String> {
+        let from = profile_file(self.settings_file, from, vantage::profile_store::SETTINGS_FILE)?;
+        let to = profile_file(self.settings_file, to, vantage::profile_store::SETTINGS_FILE)?;
+        match (from.parent(), to.parent()) {
+            (Some(from), Some(to)) if !to.exists() => std::fs::rename(from, to).map_err(|e| e.to_string()),
+            _ => Err("a profile with that name exists".to_owned()),
+        }
+    }
+}
+
+/// The folder holding every profile: `profiles` beside the settings file.
+fn profiles_root(settings_file: &std::path::Path) -> PathBuf {
+    settings_file.parent().map_or_else(|| PathBuf::from("profiles"), |dir| dir.join("profiles"))
+}
+
+/// A file of a profile's folder, for a name and file that cannot reach outside the profiles folder.
+fn profile_file(settings_file: &std::path::Path, name: &str, file: &str) -> Result<PathBuf, String> {
+    if !vantage::profile_store::valid_name(name) || !matches!(file, vantage::profile_store::SETTINGS_FILE | vantage::profile_store::META_FILE) {
+        return Err("not a profile file".to_owned());
+    }
+    Ok(profiles_root(settings_file).join(name).join(file))
 }
 
 impl input::Api for Frame<'_> {

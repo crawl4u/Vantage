@@ -5,7 +5,9 @@ use crate::host::{self, environment, hud, player_state, settings};
 use mod_api::handled_player_mod::Guest;
 
 #[derive(Default)]
-struct Recorder {
+pub(crate) struct Recorder {
+    /// Profile folders held in memory: folder name, then file name to text.
+    pub(crate) folders: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
     surfaces: Vec<String>,
     patches: usize,
     saved: Vec<String>,
@@ -44,6 +46,32 @@ impl settings::Api for Recorder {
 
     fn save(&mut self, json: &str) -> Result<(), String> {
         self.saved.push(json.to_owned());
+        Ok(())
+    }
+
+    fn profile_list(&mut self) -> Result<Vec<String>, String> {
+        Ok(self.folders.keys().cloned().collect())
+    }
+
+    fn profile_read(&mut self, name: &str, file: &str) -> Result<String, String> {
+        self.folders.get(name).and_then(|folder| folder.get(file)).cloned().ok_or_else(|| "no such file".to_owned())
+    }
+
+    fn profile_write(&mut self, name: &str, file: &str, text: &str) -> Result<(), String> {
+        self.folders.entry(name.to_owned()).or_default().insert(file.to_owned(), text.to_owned());
+        Ok(())
+    }
+
+    fn profile_remove(&mut self, name: &str) -> Result<(), String> {
+        self.folders.remove(name).map(|_| ()).ok_or_else(|| "no such profile".to_owned())
+    }
+
+    fn profile_rename(&mut self, from: &str, to: &str) -> Result<(), String> {
+        if self.folders.contains_key(to) {
+            return Err("a profile with that name exists".to_owned());
+        }
+        let folder = self.folders.remove(from).ok_or_else(|| "no such profile".to_owned())?;
+        self.folders.insert(to.to_owned(), folder);
         Ok(())
     }
 }

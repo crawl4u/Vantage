@@ -845,6 +845,66 @@ pub mod settings {
             let _ = json;
             Err("not available in the native client yet".to_owned())
         }
+        /// The names of the profile folders.
+        fn profile_list(&mut self) -> Result<Vec<String>, String> {
+            Err("not available in the native client yet".to_owned())
+        }
+        /// A file of a profile's folder.
+        fn profile_read(&mut self, name: &str, file: &str) -> Result<String, String> {
+            let _ = (name, file);
+            Err("not available in the native client yet".to_owned())
+        }
+        /// Writes a file of a profile's folder, making the folder.
+        fn profile_write(&mut self, name: &str, file: &str, text: &str) -> Result<(), String> {
+            let _ = (name, file, text);
+            Err("not available in the native client yet".to_owned())
+        }
+        /// Removes a profile's folder.
+        fn profile_remove(&mut self, name: &str) -> Result<(), String> {
+            let _ = name;
+            Err("not available in the native client yet".to_owned())
+        }
+        /// Renames a profile's folder.
+        fn profile_rename(&mut self, from: &str, to: &str) -> Result<(), String> {
+            let _ = (from, to);
+            Err("not available in the native client yet".to_owned())
+        }
+    }
+
+    /// The profile folders exist only where Vantage runs natively: the sandboxed build has no files.
+    pub fn profile_list() -> Result<Vec<String>, String> {
+        #[cfg(target_arch = "wasm32")]
+        { Err("profile folders are not available here".to_owned()) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::profile_list(host)) }
+    }
+
+    pub fn profile_read(name: &str, file: &str) -> Result<String, String> {
+        #[cfg(target_arch = "wasm32")]
+        { let _ = (name, file); Err("profile folders are not available here".to_owned()) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::profile_read(host, name, file)) }
+    }
+
+    pub fn profile_write(name: &str, file: &str, text: &str) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { let _ = (name, file, text); Err("profile folders are not available here".to_owned()) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::profile_write(host, name, file, text)) }
+    }
+
+    pub fn profile_remove(name: &str) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { let _ = name; Err("profile folders are not available here".to_owned()) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::profile_remove(host, name)) }
+    }
+
+    pub fn profile_rename(from: &str, to: &str) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { let _ = (from, to); Err("profile folders are not available here".to_owned()) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::profile_rename(host, from, to)) }
     }
 
     pub fn load() -> Result<String, String> {

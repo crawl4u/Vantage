@@ -1559,7 +1559,7 @@ impl GuiMenu {
         if self.renaming.is_some() && !self.field.as_ref().is_some_and(|(id, _)| id.starts_with("prof_rename_")) {
             self.renaming = None;
         }
-        let name_of = |slot: usize| settings.names.get(slot).map_or("", String::as_str);
+        let entries = state.profile_entries();
         let chip_h = px(28.0);
         let mut x = view.x;
         for (n, name) in ["All profiles", "Favorites"].into_iter().enumerate() {
@@ -1586,10 +1586,9 @@ impl GuiMenu {
         let y = top + chip_h + px(space::L);
 
         let query = state.option_query().to_lowercase();
-        let shown: Vec<usize> = (0..crate::setups::SLOTS)
-            .filter(|slot| PanelState::profile_used(settings, *slot))
-            .filter(|slot| self.prof_tab == 0 || settings.menu_prefs.starred(*slot))
-            .filter(|slot| query.is_empty() || name_of(*slot).to_lowercase().contains(&query))
+        let shown: Vec<usize> = (0..entries.len())
+            .filter(|n| self.prof_tab == 0 || entries[*n].starred)
+            .filter(|n| query.is_empty() || entries[*n].name.to_lowercase().contains(&query))
             .collect();
         let create = self.prof_tab == 0 && query.is_empty();
         let (cols, gap, height) = (3, px(space::M), px(118.0));
@@ -1600,7 +1599,9 @@ impl GuiMenu {
             if create && cell == 0 {
                 self.draw_create_card(d, state, card);
             } else {
-                self.draw_profile_card(d, settings, card, shown[cell - usize::from(create)]);
+                let n = shown[cell - usize::from(create)];
+                let active = settings.menu_prefs.active_profile.as_deref() == Some(entries[n].name.as_str());
+                self.draw_profile_card(d, &entries[n], active, card, n);
             }
         }
         let mut bottom = y + count.div_ceil(cols).max(1) as f32 * (height + gap);
@@ -1645,12 +1646,10 @@ impl GuiMenu {
 
     /// One profile: its icon, name and state, a star, and a menu of what can be done with it. A press on the card
     /// applies it.
-    fn draw_profile_card(&mut self, d: &mut Painter, settings: &Settings, card: Rect, slot: usize) {
+    fn draw_profile_card(&mut self, d: &mut Painter, entry: &crate::profile_store::Entry, active: bool, card: Rect, slot: usize) {
         let p = d.p;
         let radius = Radii::all(px(RADII.md));
-        let name = settings.names.get(slot).cloned().unwrap_or_default();
-        let saved = settings.profiles.get(slot).is_some_and(|code| !code.is_empty());
-        let active = settings.menu_prefs.active_profile == Some(slot);
+        let name = entry.name.clone();
         let at = self.acts.len();
         self.acts.push(Act::Press(format!("prof_apply_{slot}")));
         let body = Hit::Act(at);
@@ -1662,7 +1661,7 @@ impl GuiMenu {
         }
         d.region(body, card);
         let pad = px(space::L);
-        let icon = PROFILE_ICONS[usize::from(settings.menu_prefs.icon(slot)).min(PROFILE_ICONS.len() - 1)];
+        let icon = PROFILE_ICONS[usize::from(entry.icon).min(PROFILE_ICONS.len() - 1)];
         d.glyph(Rect::new(card.x + pad, card.y + pad, px(30.0), px(30.0)), icon, px(26.0), if active { p.accent } else { p.text });
         let label = Rect::new(card.x + pad, card.y + px(54.0), card.w - pad * 2.0, px(24.0));
         if self.renaming == Some(slot) {
@@ -1678,10 +1677,10 @@ impl GuiMenu {
         } else {
             d.line(label, &name, px(text::LABEL.size), p.text, Align::Start);
         }
-        let state = if !saved { "Saving..." } else if active { "Active" } else { "Saved" };
+        let state = if active { "Active" } else { "Saved" };
         d.line(Rect::new(card.x + pad, card.y + px(80.0), card.w - pad * 2.0, px(20.0)), state, px(text::CAPTION.size), if active { p.accent } else { p.muted }, Align::Start);
         // The star.
-        let starred = settings.menu_prefs.starred(slot);
+        let starred = entry.starred;
         let star = Rect::new(card.right() - pad - px(20.0), card.y + pad, px(20.0), px(20.0));
         let at = self.acts.len();
         self.acts.push(Act::Press(format!("prof_star_{slot}")));
@@ -2536,16 +2535,17 @@ mod tests {
 
     fn profiles_page() -> (Settings, PanelState, GuiMenu) {
         let mut settings = Settings::default();
-        settings.names = vec!["Ranked".into(), "Scrims".into()];
-        settings.profiles = vec!["code".into(), "code".into()];
-        settings.menu_prefs.set_star(1, true);
-        settings.menu_prefs.active_profile = Some(0);
+        settings.menu_prefs.active_profile = Some("Ranked".to_owned());
+        let state = PanelState::with_profiles(vec![
+            crate::profile_store::Entry { name: "Ranked".into(), icon: 0, starred: false },
+            crate::profile_store::Entry { name: "Scrims".into(), icon: 2, starred: true },
+        ]);
         let mut menu = GuiMenu::default();
         menu.virt = Some(menu_v2::PROFILES);
         for _ in 0..120 {
-            menu.page_frame(&settings, &PanelState::default(), 6, input(None));
+            menu.page_frame(&settings, &state, 6, input(None));
         }
-        (settings, PanelState::default(), menu)
+        (settings, state, menu)
     }
 
     fn press_of(menu: &mut GuiMenu, scene: &Scene, wanted: &str) -> Option<Vec2> {

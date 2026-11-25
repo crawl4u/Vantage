@@ -18,8 +18,8 @@ pub struct MenuPrefs {
     pub profile_icons: Vec<u8>,
     /// Which profiles are favourites, by slot.
     pub profile_stars: Vec<bool>,
-    /// The profile last made or applied, shown with a bright outline.
-    pub active_profile: Option<usize>,
+    /// The profile last made or applied, by name, shown with a bright outline.
+    pub active_profile: Option<String>,
 }
 
 impl Default for MenuPrefs {
@@ -77,9 +77,6 @@ impl MenuPrefs {
         }
         if let Some(star) = self.profile_stars.get_mut(slot) {
             *star = false;
-        }
-        if self.active_profile == Some(slot) {
-            self.active_profile = None;
         }
     }
 

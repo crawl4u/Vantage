@@ -103,6 +103,8 @@ pub struct Setups {
     out_at: usize,
     /// The parts pasted so far, by number.
     incoming: Vec<Option<String>>,
+    /// A profile's settings to make the next code from, instead of the current ones.
+    export_source: Option<Box<Settings>>,
     /// The settings from before the last load or import, for taking it back.
     undo: Option<Box<Settings>>,
     /// Texts the page shows; rebuilt by `refresh`.
@@ -188,6 +190,18 @@ impl Setups {
         } else {
             self.ask = Some(Ask::Export);
         }
+    }
+
+    /// Whether a save, load or export is under way or waiting.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.run.is_some() || self.ask.is_some()
+    }
+
+    /// Asks for a code made from `source`, a profile's settings, instead of the settings now in force.
+    pub fn export_of(&mut self, source: Settings) {
+        self.export_source = Some(Box::new(source));
+        self.ask = Some(Ask::Export);
     }
 
     pub fn undo(&mut self) {
@@ -288,7 +302,16 @@ impl Setups {
                 }
                 return (false, false);
             }
-            self.run = Some(Run { ask, stage: 0, writer: None, reader: None, next: None, skip: Vec::new(), left: Vec::new(), ready: false });
+            let mut run = Run { ask, stage: 0, writer: None, reader: None, next: None, skip: Vec::new(), left: Vec::new(), ready: false };
+            if run.ask == Ask::Export {
+                // A profile's code: made from its settings, with the mods the Sharing page leaves out at their defaults.
+                if let Some(source) = self.export_source.take() {
+                    run.skip = share::clean(&settings.share_skip);
+                    run.left = run.skip.clone();
+                    run.next = Some(source);
+                }
+            }
+            self.run = Some(run);
         }
         let Some(mut run) = self.run.take() else {
             return (false, false);

@@ -36,6 +36,7 @@ pub mod chat_coords;
 pub mod effects;
 pub mod element_options;
 pub mod menu_prefs;
+pub mod profile_store;
 pub mod mod_icons;
 pub mod mods_core;
 pub mod menu_controls;

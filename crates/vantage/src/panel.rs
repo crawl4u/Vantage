@@ -278,6 +278,9 @@ impl std::ops::IndexMut<usize> for Scroll {
 
 #[derive(Default)]
 pub struct PanelState {
+    /// The profile folders, as the Profiles page lists them, and whether they have been read.
+    profiles: Vec<crate::profile_store::Entry>,
+    profiles_loaded: bool,
     /// The name typed in the Profiles page's Create card.
     profile_name: String,
     /// A modifier pressed while a key is being bound, which binds by itself if no key follows it.
@@ -1244,98 +1247,164 @@ impl PanelState {
         self.apply(settings, id, value)
     }
 
+    /// The code last made, as the Config page shows it.
+    #[must_use]
+    pub fn setups_code(&self) -> String {
+        self.setups.code.clone()
+    }
+
     /// The name typed in the Create card.
     #[must_use]
     pub fn profile_name(&self) -> &str {
         &self.profile_name
     }
 
-    /// Whether profile `slot` exists: it holds a setup or has been named and is being saved.
+    /// The profiles, by name.
     #[must_use]
-    pub fn profile_used(settings: &Settings, slot: usize) -> bool {
-        settings.profiles.get(slot).is_some_and(|code| !code.is_empty()) || settings.names.get(slot).is_some_and(|name| !name.is_empty())
+    pub fn profile_entries(&self) -> &[crate::profile_store::Entry] {
+        &self.profiles
     }
 
-    /// The first slot no profile uses.
-    fn free_profile(settings: &Settings) -> Option<usize> {
-        (0..crate::setups::SLOTS).find(|slot| !Self::profile_used(settings, *slot))
+    #[cfg(test)]
+    pub fn with_profiles(entries: Vec<crate::profile_store::Entry>) -> Self {
+        Self { profiles: entries, profiles_loaded: true, ..Self::default() }
     }
 
-    /// `wanted` made different from every profile's name by a number at its end.
-    fn unique_profile_name(settings: &Settings, wanted: &str) -> String {
-        let taken = |name: &str| settings.names.iter().any(|other| other == name);
-        let base = crate::setups::clean_name(wanted);
-        if !base.is_empty() && !taken(&base) {
-            return base;
+    /// Reads the profile folders again.
+    fn reload_profiles(&mut self) {
+        self.profiles = crate::profile_store::list();
+    }
+
+    /// The first time, reads the profile folders and turns the saved setups of earlier versions into folders: each is
+    /// loaded as it always was, then written out whole. True when the settings changed.
+    fn sync_profiles(&mut self, settings: &mut Settings) -> bool {
+        if self.profiles_loaded {
+            return false;
         }
-        let stem: String = if base.is_empty() { "Profile".to_owned() } else { base.chars().take(crate::setups::NAME_CHARS - 3).collect() };
-        (2..).map(|n| format!("{stem} {n}")).find(|name| !taken(name)).unwrap_or(stem)
+        self.profiles_loaded = true;
+        self.reload_profiles();
+        let old: Vec<usize> = (0..crate::setups::SLOTS).filter(|slot| settings.profiles.get(*slot).is_some_and(|code| !code.is_empty())).collect();
+        if old.is_empty() {
+            return false;
+        }
+        let mut all = true;
+        for slot in old {
+            let wanted = settings.names.get(slot).filter(|name| !name.is_empty()).cloned().unwrap_or_else(|| format!("Profile {}", slot + 1));
+            let mut loaded = settings.clone();
+            let mut setups = Setups::default();
+            setups.select(slot);
+            setups.load(&loaded);
+            for _ in 0..2_000 {
+                setups.work(&mut loaded);
+                if !setups.busy() {
+                    break;
+                }
+            }
+            let name = crate::profile_store::unique_name(&self.profiles, &wanted);
+            let meta = crate::profile_store::Meta { icon: settings.menu_prefs.icon(slot), starred: settings.menu_prefs.starred(slot) };
+            match crate::profile_store::write(&name, &loaded, &meta) {
+                Ok(()) => self.profiles.push(crate::profile_store::Entry { name, icon: meta.icon, starred: meta.starred }),
+                Err(_) => all = false,
+            }
+        }
+        if !all {
+            // Nothing is thrown away that could not be written.
+            return false;
+        }
+        settings.profiles.clear();
+        settings.names.clear();
+        settings.menu_prefs.profile_icons.clear();
+        settings.menu_prefs.profile_stars.clear();
+        self.reload_profiles();
+        true
     }
 
     /// The Profiles page's buttons. None when `id` is not one of them.
     fn profile_event(&mut self, settings: &mut Settings, id: &str) -> Option<Effect> {
-        let slot_of = |prefix: &str| id.strip_prefix(prefix).and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < crate::setups::SLOTS);
-        let mut effect = Effect { save: true, republish: true, ..Effect::default() };
-        settings.names.resize(crate::setups::SLOTS, String::new());
-        settings.profiles.resize(crate::setups::SLOTS, String::new());
+        use crate::profile_store as store;
+        let count = self.profiles.len();
+        let index_of = |prefix: &str| id.strip_prefix(prefix).and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < count);
+        let mut effect = Effect { republish: true, ..Effect::default() };
         if id == "prof_create" {
-            let Some(slot) = Self::free_profile(settings) else {
-                self.toast(&format!("All {} profiles are in use", crate::setups::SLOTS));
-                return Some(Effect { republish: true, ..Effect::default() });
-            };
-            let used = (0..crate::setups::SLOTS).filter(|n| Self::profile_used(settings, *n)).count();
-            let wanted = if self.profile_name.trim().is_empty() { format!("Profile {}", used + 1) } else { self.profile_name.clone() };
-            settings.names[slot] = Self::unique_profile_name(settings, &wanted);
-            settings.menu_prefs.set_icon(slot, 0);
-            settings.menu_prefs.set_star(slot, false);
-            settings.menu_prefs.active_profile = Some(slot);
-            self.profile_name.clear();
-            self.setups.select(slot);
-            self.setups.save();
-        } else if let Some(slot) = slot_of("prof_apply_") {
-            if !settings.profiles[slot].is_empty() {
-                settings.menu_prefs.active_profile = Some(slot);
+            if count >= store::MAX_PROFILES {
+                self.toast(&format!("All {} profiles are in use", store::MAX_PROFILES));
+                return Some(effect);
             }
-            self.setups.select(slot);
-            self.setups.load(settings);
-        } else if let Some(slot) = slot_of("prof_save_") {
-            // The profile takes the settings as they are now.
-            self.setups.select(slot);
-            self.setups.save();
-            settings.menu_prefs.active_profile = Some(slot);
-        } else if let Some(slot) = slot_of("prof_clone_") {
-            let Some(copy) = Self::free_profile(settings) else {
-                self.toast(&format!("All {} profiles are in use", crate::setups::SLOTS));
-                return Some(Effect { republish: true, ..Effect::default() });
-            };
-            let name = format!("{} copy", settings.names[slot]);
-            settings.names[copy] = Self::unique_profile_name(settings, &name);
-            settings.profiles[copy] = settings.profiles[slot].clone();
-            let (icon, star) = (settings.menu_prefs.icon(slot), settings.menu_prefs.starred(slot));
-            settings.menu_prefs.set_icon(copy, icon);
-            settings.menu_prefs.set_star(copy, star);
-            self.toast("Profile copied");
-        } else if let Some(slot) = slot_of("prof_delete_") {
-            settings.profiles[slot].clear();
-            settings.names[slot].clear();
-            settings.menu_prefs.forget(slot);
-            self.toast("Profile deleted");
-        } else if let Some(slot) = slot_of("prof_star_") {
-            let on = !settings.menu_prefs.starred(slot);
-            settings.menu_prefs.set_star(slot, on);
-        } else if let Some(slot) = slot_of("prof_icon_") {
-            let next = (settings.menu_prefs.icon(slot) as usize + 1) % crate::menu_prefs::PROFILE_ICONS;
-            settings.menu_prefs.set_icon(slot, next as u8);
-        } else if let Some(slot) = slot_of("prof_share_") {
-            self.setups.show(settings, slot);
-            effect.save = false;
+            let wanted = if self.profile_name.trim().is_empty() { format!("Profile {}", count + 1) } else { self.profile_name.clone() };
+            let name = store::unique_name(&self.profiles, &wanted);
+            match store::write(&name, settings, &store::Meta::default()) {
+                Ok(()) => {
+                    settings.menu_prefs.active_profile = Some(name.clone());
+                    self.profile_name.clear();
+                    effect.save = true;
+                    self.toast(&format!("{name} created"));
+                }
+                Err(error) => self.toast(&format!("The profile could not be made: {error}")),
+            }
+        } else if let Some(n) = index_of("prof_apply_") {
+            let name = self.profiles[n].name.clone();
+            match store::read(&name) {
+                Ok(profile) => {
+                    *settings = store::applied(profile, settings, &name);
+                    effect.save = true;
+                    effect.rebind = true;
+                    self.toast(&format!("{name} applied"));
+                }
+                Err(error) => self.toast(&format!("{name} could not be applied: {error}")),
+            }
+        } else if let Some(n) = index_of("prof_save_") {
+            let entry = self.profiles[n].clone();
+            let meta = store::Meta { icon: entry.icon, starred: entry.starred };
+            match store::write(&entry.name, settings, &meta) {
+                Ok(()) => {
+                    settings.menu_prefs.active_profile = Some(entry.name.clone());
+                    effect.save = true;
+                    self.toast(&format!("Settings saved to {}", entry.name));
+                }
+                Err(error) => self.toast(&format!("The profile could not be saved: {error}")),
+            }
+        } else if let Some(n) = index_of("prof_clone_") {
+            if count >= store::MAX_PROFILES {
+                self.toast(&format!("All {} profiles are in use", store::MAX_PROFILES));
+                return Some(effect);
+            }
+            let name = store::unique_name(&self.profiles, &format!("{} copy", self.profiles[n].name));
+            match store::copy(&self.profiles[n].name, &name) {
+                Ok(()) => self.toast(&format!("{name} created")),
+                Err(error) => self.toast(&format!("The profile could not be copied: {error}")),
+            }
+        } else if let Some(n) = index_of("prof_delete_") {
+            let name = self.profiles[n].name.clone();
+            match store::remove(&name) {
+                Ok(()) => {
+                    if settings.menu_prefs.active_profile.as_deref() == Some(name.as_str()) {
+                        settings.menu_prefs.active_profile = None;
+                        effect.save = true;
+                    }
+                    self.toast(&format!("{name} deleted"));
+                }
+                Err(error) => self.toast(&format!("The profile could not be deleted: {error}")),
+            }
+        } else if let Some(n) = index_of("prof_star_") {
+            let entry = self.profiles[n].clone();
+            let _ = store::set_meta(&entry.name, &store::Meta { icon: entry.icon, starred: !entry.starred });
+        } else if let Some(n) = index_of("prof_icon_") {
+            let entry = self.profiles[n].clone();
+            let icon = ((entry.icon as usize + 1) % crate::menu_prefs::PROFILE_ICONS) as u8;
+            let _ = store::set_meta(&entry.name, &store::Meta { icon, starred: entry.starred });
+        } else if let Some(n) = index_of("prof_share_") {
+            let name = self.profiles[n].name.clone();
+            match store::read(&name) {
+                Ok(profile) => {
+                    self.setups.export_of(profile);
+                    self.toast(&format!("Making a code for {name}"));
+                }
+                Err(error) => self.toast(&format!("{name} could not be shared: {error}")),
+            }
         } else {
             return None;
         }
-        self.setups.refresh(settings);
-        if let Some(message) = self.setups.take_message() {
-            self.toast(&message);
-        }
+        self.reload_profiles();
         Some(effect)
     }
 
@@ -1393,22 +1462,30 @@ impl PanelState {
                 self.profile_name = text.chars().filter(|c| !c.is_control()).take(crate::setups::NAME_CHARS).collect();
                 effect.republish = false;
             }
-            // A profile's name, edited on its card.
+            // A profile's name, edited on its card: the folder is renamed when the edit ends.
             _ if id.starts_with("prof_rename_") => {
-                if let Some(slot) = id["prof_rename_".len()..].parse::<usize>().ok().filter(|n| *n < crate::setups::SLOTS) {
-                    let wanted = crate::setups::clean_name(text);
-                    if !wanted.is_empty() && settings.names.get(slot) != Some(&wanted) {
-                        settings.names.resize(crate::setups::SLOTS, String::new());
-                        let others_have = settings.names.iter().enumerate().any(|(n, name)| n != slot && *name == wanted);
-                        if !others_have {
-                            settings.names[slot] = wanted;
-                            self.names_dirty = true;
+                effect.republish = false;
+                let Some(n) = id["prof_rename_".len()..].parse::<usize>().ok().filter(|n| *n < self.profiles.len()) else { return effect };
+                if live {
+                    return effect;
+                }
+                let old = self.profiles[n].name.clone();
+                let others: Vec<_> = self.profiles.iter().enumerate().filter(|(i, _)| *i != n).map(|(_, e)| e.clone()).collect();
+                let name = crate::profile_store::unique_name(&others, text);
+                if text.trim().is_empty() || name == old {
+                    return effect;
+                }
+                match crate::profile_store::rename(&old, &name) {
+                    Ok(()) => {
+                        if settings.menu_prefs.active_profile.as_deref() == Some(old.as_str()) {
+                            settings.menu_prefs.active_profile = Some(name.clone());
                         }
-                    }
-                    if !live && self.names_dirty {
-                        self.names_dirty = false;
+                        self.reload_profiles();
+                        effect.republish = true;
                         effect.save = true;
+                        self.toast(&format!("Renamed to {name}"));
                     }
+                    Err(error) => self.toast(&format!("The profile could not be renamed: {error}")),
                 }
             }
             "cfg_in" => {
@@ -1508,6 +1585,7 @@ impl PanelState {
         }
         let saved_names = self.names_dirty && !self.native_editing;
         self.names_dirty &= self.native_editing;
+        let profiles_changed = self.sync_profiles(settings);
         let (changed, page) = self.setups.work(settings);
         let fresh = self.setups.refresh(settings);
         let message = self.setups.take_message();
@@ -1517,7 +1595,7 @@ impl PanelState {
         }
         // The saved setups are listed down the side of every page, so their labels refresh wherever the menu is.
         let open = self.on_config();
-        Effect { save: changed || saved_names, rebind: changed, republish: shown || (page && open) || fresh || changed }
+        Effect { save: changed || saved_names || profiles_changed, rebind: changed, republish: shown || (page && open) || fresh || changed || profiles_changed }
     }
 
     /// What the reset button on this page names: the element edited (Style, Layout) or the mod's page.
@@ -3051,57 +3129,124 @@ mod tests {
     }
 
     #[test]
-    fn profiles_are_made_applied_copied_renamed_and_deleted() {
-        let mut settings = Settings::default();
-        let mut state = PanelState::default();
-        let run = |state: &mut PanelState, settings: &mut Settings| {
-            for _ in 0..80 {
-                state.work(settings);
+    fn profiles_are_folders_made_applied_copied_renamed_and_deleted() {
+        let mut host = crate::native_tests::Recorder::default();
+        crate::host::scope(&mut host, || {
+            let mut settings = Settings::default();
+            let mut state = PanelState::default();
+            state.work(&mut settings);
+            // Create one with a typed name: its folder holds the settings as they are, with what a code leaves out.
+            settings.borders = true;
+            settings.gameplay.waypoints.push(crate::waypoints::Waypoint { name: "Home".into(), world: "w".into(), dimension: 0, pos: [1, 2, 3], color: 0, visible: true, group: String::new() });
+            state.field(&mut settings, "prof_new", "Ranked", true);
+            assert!(state.event(&mut settings, "prof_create", 1.0).save);
+            assert_eq!(state.profile_entries().iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Ranked"]);
+            assert_eq!(settings.menu_prefs.active_profile.as_deref(), Some("Ranked"));
+            assert_eq!(state.profile_name(), "");
+            state.field(&mut settings, "prof_new", "ranked", true);
+            state.event(&mut settings, "prof_create", 1.0);
+            state.event(&mut settings, "prof_create", 1.0);
+            let names: Vec<_> = state.profile_entries().iter().map(|e| e.name.clone()).collect();
+            assert_eq!(names, ["Profile 3", "Ranked", "ranked 2"], "listed by name, a repeated name numbered, an empty one Profile N");
+            // Applying brings back everything, including the waypoint, and keeps the person's own menu settings.
+            settings.borders = false;
+            settings.gameplay.waypoints.clear();
+            settings.menu_prefs.animations = false;
+            let ranked = state.profile_entries().iter().position(|e| e.name == "Ranked").unwrap();
+            let effect = state.event(&mut settings, &format!("prof_apply_{ranked}"), 1.0);
+            assert!(effect.save && effect.rebind);
+            assert!(settings.borders && settings.gameplay.waypoints.len() == 1, "the profile's whole setup");
+            assert!(!settings.menu_prefs.animations, "the person's menu settings stay");
+            assert_eq!(settings.menu_prefs.active_profile.as_deref(), Some("Ranked"));
+            // Star, icon, clone, rename.
+            state.event(&mut settings, &format!("prof_star_{ranked}"), 1.0);
+            state.event(&mut settings, &format!("prof_icon_{ranked}"), 1.0);
+            let entry = state.profile_entries().iter().find(|e| e.name == "Ranked").unwrap().clone();
+            assert!(entry.starred && entry.icon == 1);
+            state.event(&mut settings, &format!("prof_clone_{ranked}"), 1.0);
+            let copy = state.profile_entries().iter().find(|e| e.name == "Ranked copy").expect("a copy").clone();
+            assert!(copy.starred && copy.icon == 1, "a copy keeps the look");
+            let at = state.profile_entries().iter().position(|e| e.name == "Ranked copy").unwrap();
+            state.field(&mut settings, &format!("prof_rename_{at}"), "Scrims", true);
+            assert!(state.profile_entries().iter().any(|e| e.name == "Ranked copy"), "nothing is renamed while it is typed");
+            state.field(&mut settings, &format!("prof_rename_{at}"), "Scrims", false);
+            assert!(state.profile_entries().iter().any(|e| e.name == "Scrims") && !state.profile_entries().iter().any(|e| e.name == "Ranked copy"));
+            let again = state.profile_entries().iter().position(|e| e.name == "Scrims").unwrap();
+            state.field(&mut settings, &format!("prof_rename_{again}"), "ranked", false);
+            assert!(state.profile_entries().iter().any(|e| e.name == "ranked 3"), "a name another has is numbered");
+            // The active profile follows a rename and is let go on a delete.
+            let active = state.profile_entries().iter().position(|e| e.name == "Ranked").unwrap();
+            state.field(&mut settings, &format!("prof_rename_{active}"), "Main", false);
+            assert_eq!(settings.menu_prefs.active_profile.as_deref(), Some("Main"));
+            let main = state.profile_entries().iter().position(|e| e.name == "Main").unwrap();
+            state.event(&mut settings, &format!("prof_delete_{main}"), 1.0);
+            assert!(settings.menu_prefs.active_profile.is_none() && !state.profile_entries().iter().any(|e| e.name == "Main"));
+        });
+        assert!(!host.folders.contains_key("Main"), "the folder is gone");
+    }
+
+    #[test]
+    fn a_profile_can_be_shared_as_a_code_made_from_its_own_settings() {
+        let mut host = crate::native_tests::Recorder::default();
+        crate::host::scope(&mut host, || {
+            let mut settings = Settings::default();
+            let mut state = PanelState::default();
+            state.work(&mut settings);
+            settings.borders = true;
+            state.field(&mut settings, "prof_new", "Ranked", true);
+            state.event(&mut settings, "prof_create", 1.0);
+            // The settings now differ from the profile; the code is the profile's.
+            settings.borders = false;
+            state.event(&mut settings, "prof_share_0", 1.0);
+            for _ in 0..200 {
+                state.work(&mut settings);
             }
-        };
-        // Create one with a typed name: it is saved from the settings as they are.
-        settings.borders = true;
-        state.field(&mut settings, "prof_new", "Ranked", true);
-        assert!(state.event(&mut settings, "prof_create", 1.0).save);
-        run(&mut state, &mut settings);
-        assert_eq!(settings.names[0], "Ranked");
-        assert!(!settings.profiles[0].is_empty(), "the setup was saved");
-        assert_eq!(settings.menu_prefs.active_profile, Some(0));
-        assert_eq!(state.profile_name(), "", "the name field is empty again");
-        // Another with the same name gets a number; an empty name gets "Profile N".
-        state.field(&mut settings, "prof_new", "Ranked", true);
-        state.event(&mut settings, "prof_create", 1.0);
-        run(&mut state, &mut settings);
-        assert_eq!(settings.names[1], "Ranked 2");
-        state.event(&mut settings, "prof_create", 1.0);
-        run(&mut state, &mut settings);
-        assert_eq!(settings.names[2], "Profile 3");
-        // Applying puts the saved setup back.
-        settings.borders = false;
-        state.event(&mut settings, "prof_apply_0", 1.0);
-        run(&mut state, &mut settings);
-        assert!(settings.borders, "the profile's setup is loaded");
-        // Star, icon, clone and rename.
-        state.event(&mut settings, "prof_star_0", 1.0);
-        state.event(&mut settings, "prof_icon_0", 1.0);
-        assert!(settings.menu_prefs.starred(0) && settings.menu_prefs.icon(0) == 1);
-        state.event(&mut settings, "prof_clone_0", 1.0);
-        assert_eq!(settings.names[3], "Ranked copy");
-        assert_eq!(settings.profiles[3], settings.profiles[0]);
-        assert!(settings.menu_prefs.starred(3) && settings.menu_prefs.icon(3) == 1, "a copy keeps the look");
-        state.field(&mut settings, "prof_rename_3", "Scrims", false);
-        assert_eq!(settings.names[3], "Scrims");
-        state.field(&mut settings, "prof_rename_3", "Ranked", false);
-        assert_eq!(settings.names[3], "Scrims", "a name another profile has is refused");
-        // Delete forgets everything about it.
-        state.event(&mut settings, "prof_delete_0", 1.0);
-        assert!(settings.names[0].is_empty() && settings.profiles[0].is_empty());
-        assert!(!settings.menu_prefs.starred(0) && settings.menu_prefs.active_profile.is_none());
-        assert!(PanelState::profile_used(&settings, 1) && !PanelState::profile_used(&settings, 0));
-        // The first free slot is the one made next.
-        state.field(&mut settings, "prof_new", "Again", true);
-        state.event(&mut settings, "prof_create", 1.0);
-        assert_eq!(settings.names[0], "Again");
+            assert!(state.setups_code().starts_with("VNT"), "{}", state.setups_code());
+            let mut got = Settings::default();
+            let mut taker = Setups::default();
+            taker.paste(&state.setups_code());
+            for _ in 0..400 {
+                taker.work(&mut got);
+            }
+            assert!(got.borders, "the code carries the profile, not the settings now in force");
+        });
+    }
+
+    #[test]
+    fn the_saved_setups_of_earlier_versions_become_profile_folders_once() {
+        let mut host = crate::native_tests::Recorder::default();
+        crate::host::scope(&mut host, || {
+            // Two setups saved the old way.
+            let mut settings = Settings::default();
+            let mut old = PanelState::default();
+            settings.borders = true;
+            old.setups.select(0);
+            old.setups.save();
+            for _ in 0..200 {
+                old.work(&mut settings);
+            }
+            settings.borders = false;
+            settings.hitboxes = true;
+            old.setups.select(2);
+            old.setups.save();
+            for _ in 0..200 {
+                old.work(&mut settings);
+            }
+            settings.names = vec!["Ranked".into(), String::new(), "Scrims".into()];
+            settings.menu_prefs.set_star(2, true);
+            assert!(settings.profiles.iter().filter(|code| !code.is_empty()).count() == 2);
+            // A new session reads them and writes folders.
+            let mut state = PanelState::default();
+            let effect = state.work(&mut settings);
+            assert!(effect.save, "the settings changed");
+            assert!(settings.profiles.is_empty() && settings.names.is_empty(), "the old list is gone");
+            let names: Vec<_> = state.profile_entries().iter().map(|e| (e.name.as_str(), e.starred)).collect();
+            assert_eq!(names, [("Ranked", false), ("Scrims", true)]);
+            assert!(crate::profile_store::read("Ranked").unwrap().borders);
+            assert!(crate::profile_store::read("Scrims").unwrap().hitboxes);
+            // And it is not done again.
+            assert!(!state.work(&mut settings).save);
+        });
     }
 
     #[test]
