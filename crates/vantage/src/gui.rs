@@ -426,6 +426,10 @@ impl Painter {
 
 /// The page's state between frames.
 pub struct GuiMenu {
+    /// How far open each section of the page is, from 0 (shut) to 1, by page and section.
+    sections: Vec<(String, Spring)>,
+    /// How far each overlay has come in, from 0 to 1: the colour picker, a choice's list and a row's menu.
+    pop: [Spring; 3],
     /// A square being dragged: the ids its two values go to, its area, and the values last sent.
     square: Option<(String, String, Rect, [f32; 2])>,
     /// The player's menu preferences, as of the frame being built.
@@ -528,6 +532,8 @@ const DRAG_START: f32 = 6.0;
 impl Default for GuiMenu {
     fn default() -> Self {
         Self {
+            sections: Vec::new(),
+            pop: std::array::from_fn(|_| Spring::new(0.0, 24.0)),
             square: None,
             prefs: crate::menu_prefs::MenuPrefs::default(),
             row_menu: None,
@@ -639,6 +645,26 @@ impl GuiMenu {
     }
 
     /// The window's size now: it grows from a little under its full size as it opens.
+    /// How open section `key` is: it eases toward open or shut, and starts at rest the first time it is seen.
+    fn section_amount(&mut self, key: String, open: bool, dt: f32) -> f32 {
+        let target = if open { 1.0 } else { 0.0 };
+        let at = match self.sections.iter().position(|(k, _)| *k == key) {
+            Some(at) => at,
+            None => {
+                self.sections.push((key, Spring::new(target, 22.0)));
+                self.sections.len() - 1
+            }
+        };
+        let spring = &mut self.sections[at].1;
+        if self.prefs.animations {
+            spring.set_target(target);
+            spring.step(dt);
+        } else {
+            spring.snap(target);
+        }
+        spring.value().clamp(0.0, 1.0)
+    }
+
     /// `p` with the panels made solid when the player reduced transparency.
     fn solid(&self, mut p: Palette) -> Palette {
         if self.prefs.reduce_transparency {
@@ -1275,115 +1301,159 @@ impl GuiMenu {
     }
 
     /// The colour picker: the page dimmed, and a card with the saturation and brightness square, the hue and opacity
-    /// strips, the hex field, Save, the swatches, Cancel and Apply.
+    /// strips, the colour with its hex field, the swatches, Cancel and Apply.
     fn draw_picker(&mut self, d: &mut Painter, picker: &vantage_ui::picker::Picker<'_>) {
         use vantage_ui::picker as pk;
         let p = d.p;
         let [w, h] = window_px();
         let dim = self.acts.len();
         self.acts.push(Act::Press(pk::CLOSE.to_owned()));
-        d.rect(Rect::new(0.0, 0.0, w, h), [0.0, 0.0, 0.0, 0.55], Radii::all(px(RADII.lg)));
+        let t = self.pop[0].value().clamp(0.0, 1.0);
+        d.rect(Rect::new(0.0, 0.0, w, h), [0.0, 0.0, 0.0, 0.55 * t], Radii::all(px(RADII.lg)));
         d.region(Hit::Act(dim), Rect::new(0.0, 0.0, w, h));
-        const PAD: f32 = 16.0;
-        const SQUARE: [f32; 2] = [180.0, 112.0];
-        const STRIP: f32 = 14.0;
-        const SWATCH: [f32; 2] = [26.0, 18.0];
-        const GAP: f32 = 4.0;
-        let rows = 1 + usize::from(!picker.favorites.is_empty()) + usize::from(!picker.recent.is_empty());
-        let preset_rows = picker.presets.len().div_ceil(7);
-        let strips = if picker.opacity.is_some() { 2.0 } else { 1.0 };
-        let top = 44.0;
-        let strips_y = top + SQUARE[1] + 10.0;
-        let swatches_y = strips_y + strips * (STRIP + 8.0) + 6.0;
-        let height = swatches_y + ((rows - 1) as f32 + preset_rows as f32) * (SWATCH[1] + GAP) + 56.0;
-        let card = Rect::new((w - px(300.0)) / 2.0, ((h - px(height)) / 2.0).max(px(space::S)), px(300.0), px(height));
+        // The card pops in: it fades up and grows from a little smaller.
+        let base_zoom = d.zoom;
+        d.scene.push(Primitive::PushOpacity(t));
+        d.zoom = base_zoom * (0.94 + 0.06 * t);
+        const WIDTH: f32 = 320.0;
+        const PAD: f32 = 20.0;
+        const INNER: f32 = WIDTH - PAD * 2.0;
+        const SQUARE_H: f32 = 150.0;
+        const BAR: f32 = 12.0;
+        const SWATCH: [f32; 2] = [28.0, 20.0];
+        const GAP: f32 = 6.0;
+        let lists: Vec<(char, &[u32], usize)> = [('r', picker.recent, 8usize), ('f', picker.favorites, 8), ('p', picker.presets, 8)].into_iter().filter(|(_, list, _)| !list.is_empty()).collect();
+        let swatch_rows: usize = lists.iter().map(|(_, list, per)| list.len().div_ceil(*per)).sum();
+        let square_y = 52.0;
+        let hue_y = square_y + SQUARE_H + 18.0;
+        let opacity_y = hue_y + BAR + 16.0;
+        let colour_y = if picker.opacity.is_some() { opacity_y + 22.0 + BAR + 18.0 } else { opacity_y };
+        let swatch_y = colour_y + 36.0 + 16.0;
+        let height = swatch_y + swatch_rows as f32 * (SWATCH[1] + GAP) + 14.0 + 26.0 + PAD;
+        let card = Rect::new((w - px(WIDTH)) / 2.0, ((h - px(height)) / 2.0).max(px(space::S)), px(WIDTH), px(height));
         // A press on the card itself does nothing: it must not reach the dimming behind.
         let hold = self.acts.len();
         self.acts.push(Act::Dismiss);
-        d.rect(card, p.raised, Radii::all(px(RADII.md)));
-        d.ring(card, Radii::all(px(RADII.md)), 0.5, d.veil(0.16));
+        let card_radius = Radii::all(px(RADII.lg));
+        d.rect(card, p.panel, card_radius);
+        d.rect(card, p.raised, card_radius);
+        d.ring(card, card_radius, 0.5, d.veil(0.16));
         d.region(Hit::Act(hold), card);
-        d.line(Rect::new(card.x + px(PAD), card.y + px(8.0), card.w - px(PAD * 2.0), px(28.0)), picker.title, px(text::HEADING.size), p.highlight, Align::Start);
         let at = |dx: f32, dy: f32, ww: f32, hh: f32| Rect::new(card.x + px(dx), card.y + px(dy), px(ww), px(hh));
+        d.line(at(PAD, 14.0, INNER - 30.0, 28.0), picker.title, px(text::HEADING.size), p.highlight, Align::Start);
+        let close = at(WIDTH - PAD - 24.0, 16.0, 24.0, 24.0);
+        let n = self.acts.len();
+        self.acts.push(Act::Press(pk::CLOSE.to_owned()));
+        let hit = Hit::Act(n);
+        d.glyph(close, Art::Close, px(16.0), d.hot(hit, p.muted, p.text));
+        d.region(hit, close);
+
         let [hue, sat, val] = picker.hsv;
         let rgb4 = |c: [f32; 3], a: f32| [c[0], c[1], c[2], a];
         let hue_rgb = (picker.to_rgb)(hue, 1.0, 1.0);
         let now = (picker.to_rgb)(hue, sat, val);
-        // The square: the hue, then white fading out to the right, then black fading in downwards.
-        let square = at(PAD, top, SQUARE[0], SQUARE[1]);
-        let radius = Radii::all(px(RADII.xs));
-        d.rect(square, rgb4(hue_rgb, 1.0), radius);
-        let gradient = |d: &mut Painter, r: Rect, from: Rgba, to: Rgba, angle: f32| {
+        // A gradient over `r` between two colours, with the shape's own rounded corners.
+        let gradient = |d: &mut Painter, r: Rect, radii: Radii, from: Rgba, to: Rgba, angle: f32| {
             let rect = d.at(r);
-            d.scene.push(Primitive::Rect { rect, fill: Fill::Gradient { from: color(from), to: color(to), angle }, radii: radius, border: None, shadow: None });
+            d.scene.push(Primitive::Rect { rect, fill: Fill::Gradient { from: color(from), to: color(to), angle }, radii, border: None, shadow: None });
         };
-        gradient(d, square, [1.0, 1.0, 1.0, 1.0], rgb4(hue_rgb, 0.0), 270.0);
-        gradient(d, square, [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], 0.0);
-        d.ring(square, radius, 1.0, d.veil(0.30));
-        let mark = px(9.0);
-        let (mx, my) = (square.x + square.w * sat - mark / 2.0, square.y + square.h * (1.0 - val) - mark / 2.0);
-        d.ring(Rect::new(mx, my, mark, mark), Radii::all(mark / 2.0), 2.0, [0.0, 0.0, 0.0, 1.0]);
-        d.ring(Rect::new(mx + 1.0, my + 1.0, mark - 2.0, mark - 2.0), Radii::all(mark / 2.0 - 1.0), 1.0, [1.0, 1.0, 1.0, 1.0]);
+        // A round handle: a ring of the page's light over a thin dark one, so it reads on any colour.
+        let handle = |d: &mut Painter, centre: Vec2, size: f32, fill: Option<Rgba>| {
+            let r = Rect::new(centre.x - size / 2.0, centre.y - size / 2.0, size, size);
+            if let Some(fill) = fill {
+                d.rect(r, fill, Radii::all(size / 2.0));
+            }
+            d.ring(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0), Radii::all(size / 2.0 + 1.0), 1.0, [0.0, 0.0, 0.0, 0.45]);
+            d.ring(r, Radii::all(size / 2.0), 2.5, [1.0, 1.0, 1.0, 1.0]);
+        };
+        // The square: the hue, then white fading out to the right, then black fading in downwards.
+        let square = at(PAD, square_y, INNER, SQUARE_H);
+        let square_radius = px(RADII.sm);
+        d.rect(square, rgb4(hue_rgb, 1.0), Radii::all(square_radius));
+        gradient(d, square, Radii::all(square_radius), [1.0, 1.0, 1.0, 1.0], rgb4(hue_rgb, 0.0), 270.0);
+        gradient(d, square, Radii::all(square_radius), [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], 0.0);
+        d.ring(square, Radii::all(square_radius), 1.0, d.veil(0.18));
         let n = self.acts.len();
         self.acts.push(Act::Square { across: pk::SAT.to_owned(), down: pk::VALUE.to_owned(), area: square });
         d.region(Hit::Act(n), square);
-        // The hue strip: six fades round the colour wheel.
-        let hue_strip = at(PAD, strips_y, SQUARE[0], STRIP);
+        handle(d, Vec2::new(square.x + square.w * sat, square.y + square.h * (1.0 - val)), px(16.0), None);
+
+        // The hue strip: six fades round the colour wheel, a pill with a round handle.
+        let strip_hit = |card_y: f32| at(PAD - 6.0, card_y - 6.0, INNER + 12.0, BAR + 12.0);
+        let hue_strip = at(PAD, hue_y, INNER, BAR);
         let stops = [[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 0.0, 0.0]];
-        let seg = hue_strip.w / 6.0;
+        // The ends are round caps of the end colour; the fades run between them, so nothing sticks out of the pill.
+        let cap = hue_strip.h / 2.0;
+        let inner = Rect::new(hue_strip.x + cap, hue_strip.y, hue_strip.w - cap * 2.0, hue_strip.h);
+        let seg = inner.w / 6.0;
+        d.rect(Rect::new(hue_strip.x, hue_strip.y, cap * 2.0, hue_strip.h), rgb4(stops[0], 1.0), Radii::all(cap));
+        d.rect(Rect::new(hue_strip.right() - cap * 2.0, hue_strip.y, cap * 2.0, hue_strip.h), rgb4(stops[6], 1.0), Radii::all(cap));
         for (i, pair) in stops.windows(2).enumerate() {
-            let part = Rect::new(hue_strip.x + seg * i as f32, hue_strip.y, seg + 0.5, hue_strip.h);
-            let rect = d.at(part);
-            d.scene.push(Primitive::Rect { rect, fill: Fill::Gradient { from: color(rgb4(pair[0], 1.0)), to: color(rgb4(pair[1], 1.0)), angle: 270.0 }, radii: Radii::default(), border: None, shadow: None });
+            gradient(d, Rect::new(inner.x + seg * i as f32, inner.y, seg + 0.5, inner.h), Radii::default(), rgb4(pair[0], 1.0), rgb4(pair[1], 1.0), 270.0);
         }
-        d.ring(hue_strip, radius, 1.0, d.veil(0.30));
-        d.rect(Rect::new(hue_strip.x + hue_strip.w * hue - px(2.0), hue_strip.y - px(2.0), px(4.0), hue_strip.h + px(4.0)), [1.0, 1.0, 1.0, 1.0], Radii::all(px(1.0)));
         let n = self.acts.len();
         self.acts.push(Act::Slider { id: pk::HUE.to_owned(), track: hue_strip, min: 0.0, max: 1.0, step: 0.002 });
-        d.region(Hit::Act(n), hue_strip);
-        // The opacity strip: clear to the colour.
+        d.region(Hit::Act(n), strip_hit(hue_y));
+        handle(d, Vec2::new(hue_strip.x + hue_strip.w * hue, hue_strip.y + hue_strip.h / 2.0), px(16.0), Some(rgb4(hue_rgb, 1.0)));
+
+        // Opacity: its name and value, then a strip from clear to the colour over a chequer.
         if let Some(opacity) = picker.opacity {
-            let strip = at(PAD, strips_y + STRIP + 8.0, SQUARE[0], STRIP);
-            d.rect(strip, p.dim, radius);
-            gradient(d, strip, rgb4(now, 0.0), rgb4(now, 1.0), 270.0);
-            d.ring(strip, radius, 1.0, d.veil(0.30));
-            let frac = opacity as f32 / 100.0;
-            d.rect(Rect::new(strip.x + strip.w * frac - px(2.0), strip.y - px(2.0), px(4.0), strip.h + px(4.0)), [1.0, 1.0, 1.0, 1.0], Radii::all(px(1.0)));
+            d.line(at(PAD, opacity_y, 120.0, 22.0), "Opacity", px(text::SMALL.size), p.muted, Align::Start);
+            let value = at(WIDTH - PAD - 64.0, opacity_y - 1.0, 64.0, 24.0);
+            d.rect(value, p.field, Radii::all(px(RADII.xs)));
+            d.line(value, &format!("{opacity} %"), px(text::SMALL.size), p.text, Align::Centre);
+            let strip = at(PAD, opacity_y + 30.0, INNER, BAR);
+            // A light pill with a chequer between its round ends, then the colour fading in over it.
+            let pill = Radii::all(px(BAR / 2.0));
+            d.rect(strip, [0.82, 0.82, 0.86, 1.0], pill);
+            let cell = px(6.0);
+            let (from, to) = (strip.x + px(BAR / 2.0), strip.right() - px(BAR / 2.0));
+            let mut i = 0;
+            while from + i as f32 * cell < to {
+                let x = from + i as f32 * cell;
+                for j in 0..2 {
+                    if (i + j) % 2 == 1 {
+                        d.rect(Rect::new(x, strip.y + j as f32 * cell, cell.min(to - x), cell), [0.5, 0.5, 0.56, 1.0], Radii::default());
+                    }
+                }
+                i += 1;
+            }
+            gradient(d, strip, pill, rgb4(now, 0.0), rgb4(now, 1.0), 270.0);
             let n = self.acts.len();
             self.acts.push(Act::Slider { id: pk::OPACITY.to_owned(), track: strip, min: 0.0, max: 100.0, step: 1.0 });
-            d.region(Hit::Act(n), strip);
+            d.region(Hit::Act(n), strip_hit(opacity_y + 30.0));
+            handle(d, Vec2::new(strip.x + strip.w * opacity as f32 / 100.0, strip.y + strip.h / 2.0), px(16.0), Some(rgb4(now, 1.0)));
         }
-        // The right column: the colour, its hex field and Save.
-        let col = PAD + SQUARE[0] + 14.0;
-        let col_w = 300.0 - col - PAD;
-        d.rect(at(col, top, col_w, 40.0), rgb4(now, 1.0), radius);
-        d.ring(at(col, top, col_w, 40.0), radius, 1.0, d.veil(0.30));
-        let hex = at(col, top + 50.0, col_w, 26.0);
+
+        // The colour, its hex field and Save.
+        let swatch = at(PAD, colour_y, 36.0, 36.0);
+        d.rect(swatch, rgb4(now, 1.0), Radii::all(px(RADII.sm)));
+        d.ring(swatch, Radii::all(px(RADII.sm)), 1.0, d.veil(0.18));
+        let hex = at(PAD + 46.0, colour_y, INNER - 46.0 - 66.0, 36.0);
         let n = self.acts.len();
         self.acts.push(Act::Field { id: pk::HEX.to_owned(), text: picker.hex.to_owned() });
         let hit = Hit::Act(n);
         let editing = self.field.as_ref().is_some_and(|(id, _)| id == pk::HEX);
-        d.rect(hex, if editing { p.dim } else { d.hot(hit, p.field, p.dim) }, radius);
+        d.rect(hex, if editing { p.dim } else { d.hot(hit, p.field, p.dim) }, Radii::all(px(RADII.sm)));
         if editing {
-            d.ring(hex, radius, 1.0, p.accent);
+            d.ring(hex, Radii::all(px(RADII.sm)), 1.0, p.accent);
         }
+        d.line(Rect::new(hex.x + px(12.0), hex.y, px(16.0), hex.h), "#", px(text::SMALL.size), p.muted, Align::Start);
         let caret = editing && (self.clock * 2.0) as u32 % 2 == 0;
         let shown = if caret { format!("{}|", picker.hex) } else { picker.hex.to_owned() };
-        d.line(hex, &shown, px(text::SMALL.size), p.text, Align::Centre);
+        d.line(Rect::new(hex.x + px(30.0), hex.y, hex.w - px(30.0), hex.h), &shown, px(text::SMALL.size), p.text, Align::Start);
         d.region(hit, hex);
-        let save = at(col, top + 50.0 + 26.0 + 8.0, col_w, 26.0);
+        let save = at(WIDTH - PAD - 56.0, colour_y, 56.0, 36.0);
         let n = self.acts.len();
         self.acts.push(Act::Press(pk::SAVE.to_owned()));
         let hit = Hit::Act(n);
-        d.rect(save, if picker.saved { p.accent } else { d.hot(hit, p.field, p.dim) }, radius);
+        d.rect(save, if picker.saved { p.accent } else { d.hot(hit, p.field, p.dim) }, Radii::all(px(RADII.sm)));
         d.line(save, if picker.saved { "Saved" } else { "Save" }, px(text::SMALL.size), if picker.saved { p.on_accent } else { p.text }, Align::Centre);
         d.region(hit, save);
+
         // The swatches: the recent colours, the saved ones, then the presets.
-        let mut row_y = swatches_y;
-        for (kind, list, per_row) in [('r', picker.recent, 6usize), ('f', picker.favorites, 6), ('p', picker.presets, 7)] {
-            if list.is_empty() {
-                continue;
-            }
+        let mut row_y = swatch_y;
+        for (kind, list, per_row) in lists {
             for (i, rgb) in list.iter().enumerate() {
                 let (cx, cy) = (PAD + (i % per_row) as f32 * (SWATCH[0] + GAP), row_y + (i / per_row) as f32 * (SWATCH[1] + GAP));
                 let r = at(cx, cy, SWATCH[0], SWATCH[1]);
@@ -1391,23 +1461,25 @@ impl GuiMenu {
                 let n = self.acts.len();
                 self.acts.push(Act::Press(format!("cp_{kind}{i}")));
                 let hit = Hit::Act(n);
-                d.rect(r, fill, radius);
-                d.ring(r, radius, 1.0, d.hot(hit, d.veil(0.30), d.veil(0.9)));
+                d.rect(r, fill, Radii::all(px(RADII.xs)));
+                d.ring(r, Radii::all(px(RADII.xs)), 1.0, d.hot(hit, d.veil(0.18), d.veil(0.9)));
                 d.region(hit, r);
             }
             row_y += list.len().div_ceil(per_row) as f32 * (SWATCH[1] + GAP);
         }
         // Cancel and Apply along the bottom.
-        let by = height - 40.0;
-        for (label, id, x, accent) in [("Cancel", pk::CLOSE, 300.0 - PAD - 92.0 * 2.0 - 8.0, false), ("Apply", pk::APPLY, 300.0 - PAD - 92.0, true)] {
-            let r = at(x, by, 92.0, 26.0);
+        let by = height - PAD - 26.0;
+        for (label, id, x, accent) in [("Cancel", pk::CLOSE, WIDTH - PAD - 96.0 * 2.0 - 8.0, false), ("Apply", pk::APPLY, WIDTH - PAD - 96.0, true)] {
+            let r = at(x, by, 96.0, 28.0);
             let n = self.acts.len();
             self.acts.push(Act::Press(id.to_owned()));
             let hit = Hit::Act(n);
-            d.rect(r, if accent { d.hot(hit, p.accent, color_up(p.accent)) } else { d.hot(hit, p.field, p.dim) }, radius);
+            d.rect(r, if accent { d.hot(hit, p.accent, color_up(p.accent)) } else { d.hot(hit, p.field, p.dim) }, Radii::all(px(RADII.sm)));
             d.line(r, label, px(text::SMALL.size), if accent { p.on_accent } else { p.text }, Align::Centre);
             d.region(hit, r);
         }
+        d.zoom = base_zoom;
+        d.scene.push(Primitive::PopOpacity);
     }
 
     /// The open row's menu: Reset to default, and Unbind for a key.
@@ -1424,7 +1496,10 @@ impl GuiMenu {
         }
         let (card_w, item_h) = (px(170.0), px(30.0));
         let card_h = items.len() as f32 * item_h + px(space::S * 2.0);
-        let card = Rect::new((menu.at.x + px(22.0) - card_w).clamp(px(space::S), w - card_w - px(space::S)), menu.at.y.min(h - card_h - px(space::S)), card_w, card_h);
+        // It fades in and settles down from a little above.
+        let t = self.pop[2].value().clamp(0.0, 1.0);
+        d.scene.push(Primitive::PushOpacity(t));
+        let card = Rect::new((menu.at.x + px(22.0) - card_w).clamp(px(space::S), w - card_w - px(space::S)), menu.at.y.min(h - card_h - px(space::S)) - (1.0 - t) * px(8.0), card_w, card_h);
         d.rect(card, p.panel, Radii::all(px(RADII.sm)));
         d.rect(card, p.raised, Radii::all(px(RADII.sm)));
         d.ring(card, Radii::all(px(RADII.sm)), 0.5, d.veil(0.16));
@@ -1441,6 +1516,7 @@ impl GuiMenu {
                 d.line(Rect::new(r.x + px(space::M), r.y, r.w, r.h), label, px(text::SMALL.size), d.veil(0.30), Align::Start);
             }
         }
+        d.scene.push(Primitive::PopOpacity);
     }
 
     /// Runs one frame of a settings page.
@@ -1655,6 +1731,15 @@ impl GuiMenu {
         let sub_tabs = matches!(tab, 1 | 2) && self.virt.is_none();
         let title = if sub_tabs && !page.element.is_empty() { page.element } else { page.title };
         let pane = self.shell(&mut d, title, tab, "Search options...", state.option_query());
+        // The overlays ease in when they appear and are at rest when they are not there.
+        for (i, present) in [page.picker.is_some(), page.popup.is_some(), self.row_menu.is_some()].into_iter().enumerate() {
+            if present && self.prefs.animations {
+                self.pop[i].set_target(1.0);
+                self.pop[i].step(input.dt);
+            } else {
+                self.pop[i].snap(if present { 1.0 } else { 0.0 });
+            }
+        }
         self.acts.clear();
         self.rows.clear();
         self.row_rects.clear();
@@ -1714,18 +1799,32 @@ impl GuiMenu {
             d.line(Rect::new(heading.right() - px(28.0), heading.y, px(20.0), heading.h), if group.collapsed { ">" } else { "v" }, px(text::CAPTION.size), p.muted, Align::Centre);
             d.region(hit, heading);
             y += heading.h + gap;
-            if group.collapsed {
+            // A section opens and shuts with a slide: its rows fade and the ones below move up or down with it.
+            let amount = self.section_amount(format!("{tab}:{}", vantage_ui::options::group_id(group.title)), !group.collapsed, input.dt);
+            if amount <= 0.004 {
                 continue;
             }
+            let row_h = |opt: &Opt<'_>| if opt.help.is_some() { px(48.0) } else { px(40.0) };
+            let total: f32 = group.options.iter().map(|opt| row_h(opt) + gap).sum();
+            let (start, sliding) = (y, amount < 0.996);
+            if sliding {
+                let clip = d.at(Rect::new(view.x, start, view.w, total * amount));
+                d.scene.push(Primitive::PushClip { rect: clip, radii: Radii::default() });
+                d.scene.push(Primitive::PushOpacity(amount));
+            }
             for opt in group.options {
-                let h = if opt.help.is_some() { px(48.0) } else { px(40.0) };
+                let h = row_h(opt);
                 let row = Rect::new(view.x, y, view.w, h);
                 if row.bottom() >= view.y && row.y <= view.bottom() {
                     self.draw_row(&mut d, opt, row, input.dt, menu_v2::display(settings, state, opt.id) == menu_v2::Display::Shown);
                 }
                 y += h + gap;
             }
-            y += px(space::M);
+            if sliding {
+                d.scene.push(Primitive::PopOpacity);
+                d.scene.push(Primitive::PopClip);
+            }
+            y = start + total * amount + px(space::M) * amount;
         }
         self.content = y + scroll - view.y;
         self.view = view.h;
@@ -1751,8 +1850,12 @@ impl GuiMenu {
         let [w, h] = window_px();
         let dim = self.acts.len();
         self.acts.push(Act::Press("pick_close".to_owned()));
-        d.rect(Rect::new(0.0, 0.0, w, h), [0.0, 0.0, 0.0, 0.55], Radii::all(px(RADII.lg)));
+        d.rect(Rect::new(0.0, 0.0, w, h), [0.0, 0.0, 0.0, 0.55 * self.pop[1].value().clamp(0.0, 1.0)], Radii::all(px(RADII.lg)));
         d.region(Hit::Act(dim), Rect::new(0.0, 0.0, w, h));
+        // The list pops in: it fades up and grows from a little smaller.
+        let (t, base_zoom) = (self.pop[1].value().clamp(0.0, 1.0), d.zoom);
+        d.scene.push(Primitive::PushOpacity(t));
+        d.zoom = base_zoom * (0.94 + 0.06 * t);
         let rows = popup.options.len() as f32;
         let card_w = px(220.0);
         let card_h = (px(44.0) + rows * px(28.0) + px(space::M)).min(h - px(space::XXL));
@@ -1772,6 +1875,8 @@ impl GuiMenu {
             d.line(Rect::new(r.x + px(space::M), r.y, r.w, r.h), name, px(text::SMALL.size), if on { p.on_accent } else { p.text }, Align::Start);
             d.region(hit, r);
         }
+        d.zoom = base_zoom;
+        d.scene.push(Primitive::PopOpacity);
     }
 
     /// The crosshair preview: a card with a dark box and the crosshair's shapes in it.
@@ -2144,6 +2249,45 @@ mod tests {
         assert!(sent.iter().any(|a| matches!(a, Action::EventValue(id, v) if id == "pk_y" && *v < 0.05)), "{sent:?}");
         // Apply and Cancel are presses of the card.
         assert!(menu.acts.iter().any(|a| matches!(a, Act::Press(id) if id == "ed_ok")) && menu.acts.iter().any(|a| matches!(a, Act::Press(id) if id == "ed_no")));
+    }
+
+    #[test]
+    fn overlays_ease_in_and_appear_at_once_with_animations_off() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        state.event(&mut settings, "tab_10", 1.0);
+        state.event(&mut settings, "choose_hit_color", 1.0);
+        let mut menu = GuiMenu::default();
+        for _ in 0..3 {
+            menu.page_frame(&settings, &state, 10, input(None));
+        }
+        assert!(menu.pop[1].value() < 0.9, "the list is still easing in");
+        for _ in 0..200 {
+            menu.page_frame(&settings, &state, 10, input(None));
+        }
+        assert!(menu.pop[1].value() > 0.99, "and then at rest");
+        state.event(&mut settings, "pick_close", 1.0);
+        menu.page_frame(&settings, &state, 10, input(None));
+        assert_eq!(menu.pop[1].value(), 0.0, "gone when it closes");
+        settings.menu_prefs.animations = false;
+        state.event(&mut settings, "choose_hit_color", 1.0);
+        let mut menu = GuiMenu::default();
+        menu.page_frame(&settings, &state, 10, input(None));
+        assert_eq!(menu.pop[1].value(), 1.0);
+    }
+
+    #[test]
+    fn a_section_slides_shut_and_open_instead_of_jumping() {
+        let mut menu = GuiMenu::default();
+        assert_eq!(menu.section_amount("6:general".to_owned(), true, 1.0 / 60.0), 1.0, "a section starts at rest");
+        let first = menu.section_amount("6:general".to_owned(), false, 1.0 / 60.0);
+        assert!(first > 0.0 && first < 1.0, "shutting takes a few frames: {first}");
+        for _ in 0..300 {
+            menu.section_amount("6:general".to_owned(), false, 1.0 / 60.0);
+        }
+        assert!(menu.section_amount("6:general".to_owned(), false, 1.0 / 60.0) < 0.004);
+        menu.prefs.animations = false;
+        assert_eq!(menu.section_amount("6:general".to_owned(), true, 1.0 / 60.0), 1.0, "at once with animations off");
     }
 
     #[test]
