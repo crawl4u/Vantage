@@ -3255,8 +3255,7 @@ impl State {
             }
             // The Waypoints keys: mark the spot you stand on, or remove the nearest one. They work with the
             // element on or off; the chat line says what happened.
-            // Auto Text Hotkey: each bound key sends its command (a granted slash command only; the host refuses
-            // any other and says why).
+            // Auto Text Hotkey: each bound key sends its command (any slash command).
             if self.settings.gameplay.th_on {
                 for slot in 0..4 {
                     let key = self.settings.key(["th_key0", "th_key1", "th_key2", "th_key3"][slot]).to_owned();
@@ -3267,8 +3266,8 @@ impl State {
                     if command.is_empty() {
                         continue;
                     }
-                    if crate::gameplay::granted_name(&command).is_none() {
-                        let _ = host_hud::local_message(&format!("Vantage: {command} is not an allowed command (spawn, home, hub, tpa, tpaccept, warp)"));
+                    if !crate::gameplay::is_command(&command) {
+                        let _ = host_hud::local_message(&format!("Vantage: {command} is not a command: it starts with a slash"));
                     } else {
                         crate::hive_host::note_command();
                         if let Err(why) = gameplay::request_command(&command) {

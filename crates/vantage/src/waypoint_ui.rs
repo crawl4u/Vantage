@@ -3,7 +3,7 @@
 //! colour, a button that fills in your position, Save and Cancel, and Undo for the last delete.
 //!
 //! The page is built by `tools/menukit.py` (`wprow` rows); this module keeps its state and answers its events. The
-//! rows are at most `crate::waypoints::MAX_WAYPOINTS` (16).
+//! rows are at most `crate::waypoints::MAX_WAYPOINTS`.
 
 use crate::config::Settings;
 use crate::menu::Value;

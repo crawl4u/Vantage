@@ -165,6 +165,9 @@ pub enum Action {
     Close,
 }
 
+/// The most characters typed into one field of the menu.
+const MAX_FIELD_CHARS: usize = 256;
+
 /// How far right of the favourite star the hide button sits on a card, so the two never touch, in design units.
 const HIDE_OFFSET: f32 = 30.0;
 
@@ -1236,6 +1239,7 @@ impl GuiMenu {
                     previews::paint(&mut d, card.id, room, [0.92, 0.93, 1.0, 1.0]);
                 }
                 crate::mod_icons::Kind::Art(art) => d.glyph(icon_area, art, px(44.0), if d.light { [0.07, 0.08, 0.16, 1.0] } else { [0.74, 0.75, 0.88, 1.0] }),
+                crate::mod_icons::Kind::Line(name) => d.glyph(icon_area, vantage_gui::icons::Glyph::Line(name), px(44.0), if d.light { [0.07, 0.08, 0.16, 1.0] } else { [0.74, 0.75, 0.88, 1.0] }),
                 crate::mod_icons::Kind::Glyph => d.icon(icon_area, card.icon, px(54.0), if d.light { [0.07, 0.08, 0.16, 1.0] } else { [0.74, 0.75, 0.88, 1.0] }),
             }
             let dot = px(7.0);
@@ -1578,7 +1582,7 @@ impl GuiMenu {
                 text.pop();
             }
             for c in &typed.chars[..usize::from(typed.len)] {
-                if text.chars().count() < 64 {
+                if text.chars().count() < MAX_FIELD_CHARS {
                     text.push(*c);
                 }
             }

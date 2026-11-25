@@ -13,6 +13,8 @@ pub enum Kind {
     Art(Art),
     /// The mod's glyph of the icon font.
     Glyph,
+    /// A line icon of its own, by name (`vantage_gui::icon_custom`).
+    Line(&'static str),
 }
 
 /// Every mod, in `MODS` order, with how its icon is drawn.
@@ -60,12 +62,12 @@ pub const KINDS: [(&str, Kind); 64] = [
     ("lights", Kind::Glyph),
     ("blaze", Kind::Glyph),
     ("hitboxes", Kind::Art(Art::SelectAll)),
-    ("gp_nametags", Kind::Glyph),
+    ("gp_nametags", Kind::Line("nametag")),
     ("gp_hit_on", Kind::Glyph),
-    ("gp_blur_on", Kind::Glyph),
+    ("gp_blur_on", Kind::Line("droplet")),
     ("gp_dmg_on", Kind::Art(Art::Lightning01)),
     ("gp_wp_on", Kind::Preview),
-    ("gp_no_hurt_cam", Kind::Glyph),
+    ("gp_no_hurt_cam", Kind::Line("pulse")),
     ("gp_toggle_sprint", Kind::Glyph),
     ("gp_toggle_sneak", Kind::Glyph),
     ("gp_always_sprint", Kind::Glyph),

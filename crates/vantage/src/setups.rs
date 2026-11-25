@@ -20,10 +20,6 @@ pub const PART_CHARS: usize = 240;
 pub const MAX_PARTS: usize = 10;
 /// The longest code kept in a slot or shared (characters): the heaviest setup is about 1,100.
 pub const MAX_PAYLOAD: usize = 1_500;
-/// The settings file may not grow past this (the host refuses 16 KiB and over, and a refused save
-/// would lose the session's changes).
-pub const MAX_FILE: usize = 15_600;
-
 /// The most characters of a slot's name.
 pub const NAME_CHARS: usize = 16;
 

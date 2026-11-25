@@ -2352,17 +2352,10 @@ impl Settings {
         crate::json::to_json(self).unwrap_or_else(|_| "{}".into())
     }
 
-    /// The file to write: the settings, without the saved setups if the host would refuse it for
-    /// being too big (losing the slots is better than losing the session's changes).
+    /// The file to write: the settings as they are.
     #[inline(never)]
     pub fn to_file(&self) -> String {
-        let json = self.to_json();
-        if json.len() <= crate::setups::MAX_FILE + 400 || self.profiles.is_empty() {
-            return json;
-        }
-        let mut lean = self.clone();
-        lean.profiles.clear();
-        lean.to_json()
+        self.to_json()
     }
 
     #[inline(never)]
@@ -2977,15 +2970,14 @@ mod compact_style_tests {
     }
 
     #[test]
-    fn the_settings_fit_the_hosts_file_limit() {
-        let mut all_on = Settings::default();
-        for element in Element::ALL {
-            all_on.style_mut(element).enabled = true;
+    fn a_full_list_of_waypoints_is_written_whole() {
+        let mut settings = Settings::default();
+        for n in 0..crate::waypoints::MAX_WAYPOINTS {
+            crate::waypoints::add(&mut settings.gameplay.waypoints, "a world", 0, [n as i32, 64, 0], 0);
         }
-        for settings in [Settings::default(), all_on] {
-            let text = settings.to_file();
-            assert!(text.len() < 16 * 1024 - 1024, "{} bytes", text.len());
-        }
+        assert_eq!(settings.gameplay.waypoints.len(), crate::waypoints::MAX_WAYPOINTS);
+        let back = Settings::from_json(&settings.to_file());
+        assert_eq!(back.gameplay.waypoints.len(), crate::waypoints::MAX_WAYPOINTS, "no waypoint is lost to a size limit");
     }
 
     #[test]

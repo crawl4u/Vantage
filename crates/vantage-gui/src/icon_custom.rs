@@ -7,7 +7,7 @@ use std::f32::consts::PI;
 pub const STROKE: f32 = 1.9;
 
 /// The icons that can be asked for by name.
-pub const NAMES: [&str; 3] = ["camera", "map-pin", "sparkle"];
+pub const NAMES: [&str; 6] = ["camera", "map-pin", "sparkle", "nametag", "droplet", "pulse"];
 
 /// Points of a circle of radius `r` about `(cx, cy)`, closed by repeating the first point.
 fn circle(cx: f32, cy: f32, r: f32) -> Vec<[f32; 2]> {
@@ -45,6 +45,21 @@ pub fn strokes(name: &str) -> Option<Vec<Vec<[f32; 2]>>> {
             vec![closed(&drop), circle(12.0, 10.0, 2.8)]
         }
         "sparkle" => vec![closed(&[[12.0, 2.5], [14.2, 9.8], [21.5, 12.0], [14.2, 14.2], [12.0, 21.5], [9.8, 14.2], [2.5, 12.0], [9.8, 9.8]])],
+        // A tag that points right, with the hole it hangs by.
+        "nametag" => vec![closed(&[[3.0, 6.5], [15.5, 6.5], [21.5, 12.0], [15.5, 17.5], [3.0, 17.5]]), circle(7.5, 12.0, 1.5)],
+        // A drop: a round belly under a tip.
+        "droplet" => {
+            let mut drop: Vec<[f32; 2]> = (0..=22)
+                .map(|i| {
+                    let a = (-52.0 + 284.0 * i as f32 / 22.0).to_radians();
+                    [12.0 + 6.8 * a.cos(), 14.6 + 6.8 * a.sin()]
+                })
+                .collect();
+            drop.insert(0, [12.0, 2.5]);
+            vec![closed(&drop)]
+        }
+        // A zigzag across the grid: the view shaking.
+        "pulse" => vec![vec![[2.5, 12.0], [6.0, 12.0], [8.5, 5.0], [12.0, 19.0], [15.5, 7.0], [18.0, 12.0], [21.5, 12.0]]],
         _ => return None,
     })
 }

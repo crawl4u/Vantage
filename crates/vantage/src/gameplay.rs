@@ -26,23 +26,18 @@ pub const HURT_STRENGTH_NAMES: [&str; 6] = ["25%", "50%", "75%", "100%", "150%",
 /// How long a marker stays: the dropdown's text and the seconds (0 keeps it until it is cleared).
 pub const MARKER_TIMES: [(&str, f64); 6] = [("10 s", 10.0), ("20 s", 20.0), ("30 s", 30.0), ("1 min", 60.0), ("5 min", 300.0), ("Until cleared", 0.0)];
 pub const MARKER_TIME_NAMES: [&str; 6] = ["10 s", "20 s", "30 s", "1 min", "5 min", "Until cleared"];
-/// The command names the pack grants (`mods/technic/pack/grants.json`, "commands"): the host sends no other.
-/// A name here must be in that file, and the file allows at most 8.
-pub const HOTKEY_COMMANDS: [&str; 6] = ["spawn", "home", "hub", "tpa", "tpaccept", "warp"];
-
-/// What a hotkey's text may be: kept to printable ASCII, 24 characters, starting with a slash.
+/// What a hotkey's text may be: one line of up to 256 characters, with no control characters.
 pub fn clean_command(text: &str) -> String {
-    text.chars().filter(|c| (' '..='~').contains(c)).take(24).collect()
+    text.chars().filter(|c| !c.is_control()).take(256).collect()
 }
 
-/// The name of a command ("/home base" is "home"), when it is a granted one.
-pub fn granted_name(command: &str) -> Option<&str> {
-    let name = command.strip_prefix('/')?.split(' ').next()?;
-    HOTKEY_COMMANDS.contains(&name).then_some(name)
+/// Whether a hotkey's text is a command: it starts with a slash and names one.
+pub fn is_command(text: &str) -> bool {
+    text.strip_prefix('/').is_some_and(|rest| !rest.trim().is_empty())
 }
 
 /// The most markers at once (a new one replaces the oldest).
-pub const MARKERS_MAX: usize = 8;
+pub const MARKERS_MAX: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -99,8 +94,7 @@ pub struct GameplaySettings {
     pub mk_middle: bool,
     /// TNT countdown: the seconds left over each lit TNT.
     pub tnt_on: bool,
-    /// Auto Text Hotkey: four commands, each sent by its own key (`th_key0`..`th_key3`). Only slash commands whose
-    /// name is granted in the pack's `grants.json` go through (see `HOTKEY_COMMANDS`).
+    /// Auto Text Hotkey: four commands, each sent by its own key (`th_key0`..`th_key3`). Any slash command goes through.
     pub th_on: bool,
     pub th_cmd: [String; 4],
     pub mk_danger_color: usize,
@@ -570,5 +564,22 @@ impl GameplaySettings {
 
     pub fn nametag_scale(&self) -> f32 {
         NAME_SCALES[self.name_scale.min(NAME_SCALES.len() - 1)].1
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    #[test]
+    fn any_slash_command_is_a_hotkey_command_and_long_text_is_kept() {
+        for text in ["/spawn", "/gamemode creative", "/tp 100 64 -200", "/msg 友達 こんにちは"] {
+            assert!(is_command(text), "{text}");
+            assert_eq!(clean_command(text), text);
+        }
+        assert!(!is_command("hello") && !is_command("/") && !is_command("/  "));
+        let long = format!("/say {}", "a".repeat(400));
+        assert_eq!(clean_command(&long).chars().count(), 256, "up to 256 characters");
+        assert_eq!(clean_command("/a\nb\tc"), "/abc", "no control characters");
     }
 }
