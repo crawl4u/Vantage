@@ -33,7 +33,7 @@ const fn slider(min: f64, max: f64, step: f64) -> Kind {
 }
 
 /// Every option, in page order.
-pub const CONTROLS: [Control; 10] = [
+pub const CONTROLS: [Control; 18] = [
     Control { id: "fx_fog_on", label: "Fog", help: "Fades the distance into a colour of your choice.", section: "Fog", kind: Kind::Toggle },
     Control { id: "fx_fog_start", label: "Starts at", help: "Blocks from you where the fog begins.", section: "Fog", kind: slider(0.0, 200.0, 2.0) },
     Control { id: "fx_fog_end", label: "Full at", help: "Blocks from you where the fog is as thick as it gets.", section: "Fog", kind: slider(8.0, 400.0, 4.0) },
@@ -44,6 +44,14 @@ pub const CONTROLS: [Control; 10] = [
     Control { id: "fx_tint_color", label: "Colour", help: "", section: "Damage tint", kind: Kind::Choice },
     Control { id: "fx_blur_on", label: "Motion blur", help: "The game's own motion blur, switched on and set by this strength.", section: "Motion blur", kind: Kind::Toggle },
     Control { id: "fx_blur_strength", label: "Strength (%)", help: "", section: "Motion blur", kind: slider(10.0, 100.0, 5.0) },
+    Control { id: "fx_vig_on", label: "Vignette", help: "Darkens, or tints, the corners of the screen.", section: "Vignette", kind: Kind::Toggle },
+    Control { id: "fx_vig_strength", label: "Strength (%)", help: "How much of the colour the corners show.", section: "Vignette", kind: slider(0.0, 100.0, 5.0) },
+    Control { id: "fx_vig_size", label: "Clear centre (%)", help: "How much of the screen stays untouched.", section: "Vignette", kind: slider(10.0, 95.0, 5.0) },
+    Control { id: "fx_vig_color", label: "Colour", help: "", section: "Vignette", kind: Kind::Choice },
+    Control { id: "fx_grade_on", label: "Colour grading", help: "Changes how vivid, contrasty and bright the picture is.", section: "Colour grading", kind: Kind::Toggle },
+    Control { id: "fx_grade_sat", label: "Saturation (%)", help: "", section: "Colour grading", kind: slider(0.0, 200.0, 5.0) },
+    Control { id: "fx_grade_contrast", label: "Contrast (%)", help: "", section: "Colour grading", kind: slider(50.0, 150.0, 5.0) },
+    Control { id: "fx_grade_bright", label: "Brightness (%)", help: "", section: "Colour grading", kind: slider(50.0, 150.0, 5.0) },
 ];
 
 /// The screen effects' settings.
@@ -60,11 +68,19 @@ pub struct EffectSettings {
     pub tint_colour: usize,
     pub blur_on: bool,
     pub blur_strength: f32,
+    pub vig_on: bool,
+    pub vig_strength: f32,
+    pub vig_size: f32,
+    pub vig_colour: usize,
+    pub grade_on: bool,
+    pub grade_sat: f32,
+    pub grade_contrast: f32,
+    pub grade_bright: f32,
 }
 
 impl Default for EffectSettings {
     fn default() -> Self {
-        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0 }
+        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 100.0, grade_contrast: 100.0, grade_bright: 100.0 }
     }
 }
 
@@ -82,8 +98,11 @@ impl EffectSettings {
         Some(match (control.kind, id) {
             (Kind::Toggle, "fx_fog_on") => Value::Toggle(self.fog_on),
             (Kind::Toggle, "fx_tint_on") => Value::Toggle(self.tint_on),
+            (Kind::Toggle, "fx_vig_on") => Value::Toggle(self.vig_on),
+            (Kind::Toggle, "fx_grade_on") => Value::Toggle(self.grade_on),
             (Kind::Toggle, _) => Value::Toggle(self.blur_on),
             (Kind::Choice, "fx_fog_color") => Value::Choice(self.fog_colour, &COLOUR_NAMES),
+            (Kind::Choice, "fx_vig_color") => Value::Choice(self.vig_colour, &COLOUR_NAMES),
             (Kind::Choice, _) => Value::Choice(self.tint_colour, &COLOUR_NAMES),
             (Kind::Slider { min, max, step }, _) => {
                 let current = match id {
@@ -91,6 +110,11 @@ impl EffectSettings {
                     "fx_fog_end" => self.fog_end,
                     "fx_fog_strength" => self.fog_strength,
                     "fx_tint_strength" => self.tint_strength,
+                    "fx_vig_strength" => self.vig_strength,
+                    "fx_vig_size" => self.vig_size,
+                    "fx_grade_sat" => self.grade_sat,
+                    "fx_grade_contrast" => self.grade_contrast,
+                    "fx_grade_bright" => self.grade_bright,
                     _ => self.blur_strength,
                 };
                 Value::Slider(f64::from(current), min, max, step)
@@ -118,6 +142,14 @@ impl EffectSettings {
             "fx_tint_strength" => self.tint_strength = number(min, max),
             "fx_tint_color" => self.tint_colour = index,
             "fx_blur_on" => self.blur_on = on,
+            "fx_vig_on" => self.vig_on = on,
+            "fx_vig_strength" => self.vig_strength = number(min, max),
+            "fx_vig_size" => self.vig_size = number(min, max),
+            "fx_vig_color" => self.vig_colour = index,
+            "fx_grade_on" => self.grade_on = on,
+            "fx_grade_sat" => self.grade_sat = number(min, max),
+            "fx_grade_contrast" => self.grade_contrast = number(min, max),
+            "fx_grade_bright" => self.grade_bright = number(min, max),
             _ => self.blur_strength = number(min, max),
         }
         true
@@ -126,7 +158,7 @@ impl EffectSettings {
     /// Whether any effect is on.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.fog_on || self.tint_on || self.blur_on
+        self.fog_on || self.tint_on || self.blur_on || self.vig_on || self.grade_on
     }
 }
 
@@ -179,11 +211,34 @@ fn effect(uv: vec2<f32>) -> vec3<f32> {
 }
 "#;
 
+/// Vignette: `param(0)` how much of the colour the corners show 0 to 1, `param(1)` where it starts 0 to 1 from the centre,
+/// `param(2..5)` the colour.
+const VIGNETTE: &str = r#"
+fn effect(uv: vec2<f32>) -> vec3<f32> {
+    let color = scene(uv);
+    let r = length((uv - vec2<f32>(0.5, 0.5)) * vec2<f32>(1.0, 0.75)) * 1.6;
+    let t = clamp((r - param(1u)) / max(1.0 - param(1u), 0.05), 0.0, 1.0);
+    return mix(color, vec3<f32>(param(2u), param(3u), param(4u)), t * t * param(0u));
+}
+"#;
+
+/// Colour grading: `param(0)` saturation, `param(1)` contrast and `param(2)` brightness, each 1 for no change.
+const GRADE: &str = r#"
+fn effect(uv: vec2<f32>) -> vec3<f32> {
+    let c = scene(uv) * param(2u);
+    let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let s = mix(vec3<f32>(l, l, l), c, param(0u));
+    return clamp((s - vec3<f32>(0.5, 0.5, 0.5)) * param(1u) + vec3<f32>(0.5, 0.5, 0.5), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0));
+}
+"#;
+
 /// The passes, in the order of `Driver::wanted`.
-pub const PASSES: [PassDef; 3] = [
+pub const PASSES: [PassDef; 5] = [
     PassDef { name: "vantage_fog", order: 10, depth: true, source: FOG },
     PassDef { name: "vantage_tint", order: 20, depth: false, source: TINT },
     PassDef { name: "vantage_blur", order: 30, depth: false, source: BLUR },
+    PassDef { name: "vantage_vignette", order: 40, depth: false, source: VIGNETTE },
+    PassDef { name: "vantage_grade", order: 50, depth: false, source: GRADE },
 ];
 
 /// How long the damage tint takes to fade, in seconds.
@@ -197,7 +252,7 @@ pub struct Driver {
     pub refused: bool,
     /// The combat events read so far, so a hurt is seen once.
     pub combat_after: u64,
-    sent: [Option<(bool, Vec<f32>)>; 3],
+    sent: [Option<(bool, Vec<f32>)>; 5],
     tint: f32,
 }
 
@@ -215,15 +270,18 @@ impl Driver {
 
     /// Each pass's switch and parameters for these settings.
     #[must_use]
-    pub fn wanted(&self, s: &EffectSettings) -> [(bool, Vec<f32>); 3] {
+    pub fn wanted(&self, s: &EffectSettings) -> [(bool, Vec<f32>); 5] {
         let colour = |index: usize| COLOURS[index.min(COLOURS.len() - 1)];
         let [fr, fg, fb] = colour(s.fog_colour);
         let [tr, tg, tb] = colour(s.tint_colour);
+        let [vr, vg, vb] = colour(s.vig_colour);
         [
             (s.fog_on, vec![s.fog_start, s.fog_end.max(s.fog_start + 1.0), s.fog_strength / 100.0, fr, fg, fb]),
             (s.tint_on && self.tint > 0.0, vec![self.tint, tr, tg, tb, s.tint_strength / 100.0]),
             // The game's own motion blur, at this share of a full turn of the shutter (the host reads it, nothing is drawn).
             (s.blur_on, vec![(s.blur_strength / 100.0).clamp(0.0, 1.0)]),
+            (s.vig_on, vec![s.vig_strength / 100.0, s.vig_size / 100.0, vr, vg, vb]),
+            (s.grade_on, vec![s.grade_sat / 100.0, s.grade_contrast / 100.0, s.grade_bright / 100.0]),
         ]
     }
 
@@ -296,14 +354,14 @@ mod tests {
     fn only_the_changes_are_sent() {
         let s = EffectSettings { fog_on: true, ..EffectSettings::default() };
         let mut driver = Driver::default();
-        assert_eq!(driver.changes(&s).len(), 3, "the first call tells every pass its state");
+        assert_eq!(driver.changes(&s).len(), 5, "the first call tells every pass its state");
         assert!(driver.changes(&s).is_empty(), "nothing changed");
         let thicker = EffectSettings { fog_strength: 90.0, ..s };
         let sent = driver.changes(&thicker);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, "vantage_fog");
         driver.reset();
-        assert_eq!(driver.changes(&thicker).len(), 3, "a reset sends everything again");
+        assert_eq!(driver.changes(&thicker).len(), 5, "a reset sends everything again");
     }
 
     #[test]

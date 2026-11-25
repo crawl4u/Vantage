@@ -88,7 +88,7 @@ pub const KINDS: [(&str, Kind); 64] = [
 ];
 
 /// How the screen effects' cards are drawn (they are not mods, so they are not in `KINDS`).
-const EFFECT_KINDS: [(&str, Kind); 3] = [("fx_fog_on", Kind::Art(Art::Cloud)), ("fx_tint_on", Kind::Art(Art::Lightning01)), ("fx_blur_on", Kind::Layered(&vantage_gui::layered_art::MOTION_BLUR))];
+const EFFECT_KINDS: [(&str, Kind); 4] = [("fx_tint_on", Kind::Art(Art::Lightning01)), ("fx_blur_on", Kind::Layered(&vantage_gui::layered_art::MOTION_BLUR)), ("fx_vig_on", Kind::Art(Art::Eye)), ("fx_grade_on", Kind::Art(Art::Paintbrush))];
 
 /// How mod `id`'s card icon is drawn: the glyph of the icon font for a mod with no entry.
 #[must_use]
