@@ -118,6 +118,8 @@ const PREFERENCES: usize = 105;
 const CHANGELOG: usize = 106;
 /// The page of screen effects (fog, damage tint, motion blur).
 const EFFECTS: usize = 107;
+/// The Profiles page: a card for each saved setup.
+pub const PROFILES: usize = 108;
 
 /// A sidebar entry as `(target, title, icon, active)`: a tab number, or a number from `VIRTUAL_BASE` up.
 pub type GuiEntry = (usize, &'static str, Glyph, bool);
@@ -134,7 +136,7 @@ pub fn gui_sidebar(tab: usize, virt: Option<usize>) -> Vec<(&'static str, Vec<Gu
             "Mods and options",
             vec![
                 entry(0, "Mods", Art::Settings.into()),
-                entry(7, "Profiles", Art::Profiles.into()),
+                entry(PROFILES, "Profiles", Art::Profiles.into()),
                 entry(KEYBINDS, "Keybinds", Art::Keyboard.into()),
                 entry(SCREENSHOTS, "Screenshots", Glyph::Line("camera")),
                 entry(17, "Waypoints", Glyph::Line("map-pin")),
@@ -225,6 +227,9 @@ pub fn display(settings: &Settings, state: &PanelState, id: &str) -> Display {
 pub fn with_virtual<R>(settings: &Settings, state: &PanelState, page: usize, f: &mut dyn FnMut(&PageView<'_>) -> R) -> R {
     if page == EFFECTS {
         return effects_view(settings, state, f);
+    }
+    if page == PROFILES {
+        return f(&PageView { title: "Profiles", groups: &[], popup: None, picker: None, element: "", has_text: false });
     }
     if page == KEYBINDS || page == PREFERENCES {
         let prefs = page == PREFERENCES;

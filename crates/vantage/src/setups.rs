@@ -13,15 +13,16 @@ use crate::code::{self, Reader, Writer};
 use crate::config::{Element, Settings};
 use crate::share;
 
-pub const SLOTS: usize = 5;
+/// The profiles that can be kept.
+pub const SLOTS: usize = 24;
 /// The most characters of one part's text (the field takes 256, a part's header adds up to 7).
 pub const PART_CHARS: usize = 240;
 /// The most parts a shared code may have.
 pub const MAX_PARTS: usize = 10;
 /// The longest code kept in a slot or shared (characters): the heaviest setup is about 1,100.
 pub const MAX_PAYLOAD: usize = 1_500;
-/// The most characters of a slot's name.
-pub const NAME_CHARS: usize = 16;
+/// The most characters of a profile's name.
+pub const NAME_CHARS: usize = 24;
 
 /// A slot name as kept: no control characters, trimmed, at most `NAME_CHARS` characters.
 pub fn clean_name(name: &str) -> String {
@@ -144,8 +145,22 @@ impl Setups {
         if settings.profiles.get(self.slot).is_some_and(|p| !p.is_empty()) {
             self.ask = Some(Ask::Load(self.slot));
         } else {
-            self.message = Some("That slot is empty".to_owned());
+            self.message = Some("That profile is empty".to_owned());
         }
+    }
+
+    /// Shows the code of a saved profile, to be shared from the Config page.
+    pub fn show(&mut self, settings: &Settings, slot: usize) -> bool {
+        let Some(code) = settings.profiles.get(slot).filter(|code| !code.is_empty()) else {
+            self.message = Some("That profile is empty".to_owned());
+            return false;
+        };
+        self.slot = slot;
+        self.out = parts(code);
+        self.out_at = 0;
+        self.message = Some(if self.out.len() > 1 { format!("Code ready in {} parts: press Make code for the next", self.out.len()) } else { "Code ready".to_owned() });
+        self.fresh = false;
+        true
     }
 
     pub fn delete(&mut self, settings: &mut Settings) -> bool {
@@ -155,7 +170,7 @@ impl Setups {
                 if let Some(name) = settings.names.get_mut(self.slot) {
                     name.clear();
                 }
-                self.message = Some(format!("Slot {} cleared", self.slot + 1));
+                self.message = Some("Profile deleted".to_owned());
                 self.fresh = false;
                 true
             }
@@ -382,7 +397,7 @@ impl Setups {
                 }
                 settings.profiles.resize(SLOTS, String::new());
                 settings.profiles[slot] = text;
-                self.message = Some(format!("Saved to slot {}", slot + 1));
+                self.message = Some("Profile saved".to_owned());
                 return Step::Done(true);
             }
             self.out = parts(&text);
@@ -529,7 +544,7 @@ mod tests {
         assert_eq!(got.out.len(), 1);
         got.select(1);
         assert!(got.rename(&mut settings, "  Pvp\u{7} look that is far too long "));
-        assert_eq!(settings.names[1], "Pvp look that is");
+        assert_eq!(settings.names[1], "Pvp look that is far too");
         got.refresh(&settings);
         assert!(got.labels[1].contains("Pvp look"));
         got.select(2);

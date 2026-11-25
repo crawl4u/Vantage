@@ -252,9 +252,24 @@ enum Act {
     RowMenu(RowMenu),
     /// Anything outside the open row menu: closes it.
     Dismiss,
+    /// The dots of a profile card: opens its menu.
+    CardMenu(CardMenu),
     /// A square dragged in both ways: `across` takes the position along it from 0 to 1, `down` the position down it.
     Square { across: String, down: String, area: Rect },
 }
+
+/// A profile card's menu: whose it is and where it opens.
+#[derive(Clone, Debug, PartialEq)]
+struct CardMenu {
+    slot: usize,
+    name: String,
+    starred: bool,
+    at: Vec2,
+}
+
+/// The icons a profile can wear, in the order the Change icon item steps through them.
+const PROFILE_ICONS: [Art; 10] = [Art::Profiles, Art::Star, Art::Settings, Art::Cog, Art::Paintbrush, Art::Keyboard, Art::Hud, Art::Combat, Art::Qol, Art::Cloud];
+const _: () = assert!(PROFILE_ICONS.len() == crate::menu_prefs::PROFILE_ICONS);
 
 /// A row's menu of actions: where it opens and what its row allows.
 #[derive(Clone, Debug, PartialEq)]
@@ -429,6 +444,10 @@ impl Painter {
 
 /// The page's state between frames.
 pub struct GuiMenu {
+    /// The Profiles page's tab (0 all, 1 favorites), the profile being renamed and the open card menu.
+    prof_tab: usize,
+    renaming: Option<usize>,
+    card_menu: Option<CardMenu>,
     /// How far open each section of the page is, from 0 (shut) to 1, by page and section.
     sections: Vec<(String, Spring)>,
     /// How far each overlay has come in, from 0 to 1: the colour picker, a choice's list and a row's menu.
@@ -535,6 +554,9 @@ const DRAG_START: f32 = 6.0;
 impl Default for GuiMenu {
     fn default() -> Self {
         Self {
+            prof_tab: 0,
+            renaming: None,
+            card_menu: None,
             sections: Vec::new(),
             pop: std::array::from_fn(|_| Spring::new(0.0, 24.0)),
             square: None,
@@ -1489,21 +1511,27 @@ impl GuiMenu {
     /// The open row's menu: Reset to default, and Unbind for a key.
     fn draw_row_menu(&mut self, d: &mut Painter) {
         let Some(menu) = self.row_menu.clone() else { return };
+        let mut items = vec![("Reset to default".to_owned(), format!("{}_reset", menu.id), menu.changed)];
+        if menu.key {
+            items.push(("Unbind".to_owned(), format!("{}_unbind", menu.id), true));
+        }
+        self.draw_item_menu(d, menu.at, items);
+    }
+
+    /// A menu of items, each a name, the event it sends and whether it can be used, opening at `at` over a dismissing
+    /// layer.
+    fn draw_item_menu(&mut self, d: &mut Painter, at: Vec2, items: Vec<(String, String, bool)>) {
         let p = d.p;
         let [w, h] = window_px();
         let dismiss = self.acts.len();
         self.acts.push(Act::Dismiss);
         d.region(Hit::Act(dismiss), Rect::new(0.0, 0.0, w, h));
-        let mut items = vec![("Reset to default", format!("{}_reset", menu.id), menu.changed)];
-        if menu.key {
-            items.push(("Unbind", format!("{}_unbind", menu.id), true));
-        }
         let (card_w, item_h) = (px(170.0), px(30.0));
         let card_h = items.len() as f32 * item_h + px(space::S * 2.0);
         // It fades in and settles down from a little above.
         let t = self.pop[2].value().clamp(0.0, 1.0);
         d.scene.push(Primitive::PushOpacity(t));
-        let card = Rect::new((menu.at.x + px(22.0) - card_w).clamp(px(space::S), w - card_w - px(space::S)), menu.at.y.min(h - card_h - px(space::S)) - (1.0 - t) * px(8.0), card_w, card_h);
+        let card = Rect::new((at.x + px(22.0) - card_w).clamp(px(space::S), w - card_w - px(space::S)), at.y.min(h - card_h - px(space::S)) - (1.0 - t) * px(8.0), card_w, card_h);
         d.rect(card, p.panel, Radii::all(px(RADII.sm)));
         d.rect(card, p.raised, Radii::all(px(RADII.sm)));
         d.ring(card, Radii::all(px(RADII.sm)), 0.5, d.veil(0.16));
@@ -1514,13 +1542,176 @@ impl GuiMenu {
                 self.acts.push(Act::Press(event));
                 let hit = Hit::Act(n);
                 d.rect(r, d.hot(hit, [0.0; 4], p.dim), Radii::all(px(RADII.xs)));
-                d.line(Rect::new(r.x + px(space::M), r.y, r.w, r.h), label, px(text::SMALL.size), p.text, Align::Start);
+                d.line(Rect::new(r.x + px(space::M), r.y, r.w, r.h), &label, px(text::SMALL.size), p.text, Align::Start);
                 d.region(hit, r);
             } else {
-                d.line(Rect::new(r.x + px(space::M), r.y, r.w, r.h), label, px(text::SMALL.size), d.veil(0.30), Align::Start);
+                d.line(Rect::new(r.x + px(space::M), r.y, r.w, r.h), &label, px(text::SMALL.size), d.veil(0.30), Align::Start);
             }
         }
         d.scene.push(Primitive::PopOpacity);
+    }
+
+    /// The Profiles page: tabs for all profiles and favourites, a card to make one and a card for each, with the
+    /// profile last made or applied outlined. Returns the y below the cards.
+    fn draw_profiles(&mut self, d: &mut Painter, settings: &Settings, state: &PanelState, view: Rect, top: f32) -> f32 {
+        let p = d.p;
+        // A rename ends when its field does.
+        if self.renaming.is_some() && !self.field.as_ref().is_some_and(|(id, _)| id.starts_with("prof_rename_")) {
+            self.renaming = None;
+        }
+        let name_of = |slot: usize| settings.names.get(slot).map_or("", String::as_str);
+        let chip_h = px(28.0);
+        let mut x = view.x;
+        for (n, name) in ["All profiles", "Favorites"].into_iter().enumerate() {
+            let w = name.chars().count() as f32 * px(text::LABEL.size) * 0.56 + px(30.0);
+            let r = Rect::new(x, top, w, chip_h);
+            let at = self.acts.len();
+            self.acts.push(Act::Press(format!("prof_tab_{n}")));
+            let hit = Hit::Act(at);
+            let on = self.prof_tab == n;
+            d.rect(r, if on { p.accent } else { d.hot(hit, p.raised, p.dim) }, Radii::all(px(RADII.xs)));
+            d.line(r, name, px(text::LABEL.size), if on { p.on_accent } else { p.text }, Align::Centre);
+            d.region(hit, r);
+            x += w + px(space::XS);
+        }
+        let codes = "Import or share a code";
+        let w = codes.chars().count() as f32 * px(text::SMALL.size) * 0.6 + px(28.0);
+        let r = Rect::new(view.right() - w, top, w, chip_h);
+        let at = self.acts.len();
+        self.acts.push(Act::Press("prof_to_codes".to_owned()));
+        let hit = Hit::Act(at);
+        d.rect(r, d.hot(hit, p.raised, p.dim), Radii::all(px(RADII.xs)));
+        d.line(r, codes, px(text::SMALL.size), p.text, Align::Centre);
+        d.region(hit, r);
+        let y = top + chip_h + px(space::L);
+
+        let query = state.option_query().to_lowercase();
+        let shown: Vec<usize> = (0..crate::setups::SLOTS)
+            .filter(|slot| PanelState::profile_used(settings, *slot))
+            .filter(|slot| self.prof_tab == 0 || settings.menu_prefs.starred(*slot))
+            .filter(|slot| query.is_empty() || name_of(*slot).to_lowercase().contains(&query))
+            .collect();
+        let create = self.prof_tab == 0 && query.is_empty();
+        let (cols, gap, height) = (3, px(space::M), px(118.0));
+        let width = (view.w - gap * (cols - 1) as f32) / cols as f32;
+        let count = shown.len() + usize::from(create);
+        for cell in 0..count {
+            let card = Rect::new(view.x + (cell % cols) as f32 * (width + gap), y + (cell / cols) as f32 * (height + gap), width, height);
+            if create && cell == 0 {
+                self.draw_create_card(d, state, card);
+            } else {
+                self.draw_profile_card(d, settings, card, shown[cell - usize::from(create)]);
+            }
+        }
+        let mut bottom = y + count.div_ceil(cols).max(1) as f32 * (height + gap);
+        if shown.is_empty() && !create {
+            let note = if query.is_empty() { "No favorite profiles." } else { "No profiles match." };
+            d.line(Rect::new(view.x, y, view.w, px(40.0)), note, px(text::SMALL.size), p.muted, Align::Start);
+            bottom = y + px(48.0);
+        }
+        bottom
+    }
+
+    /// The card that makes a profile from the settings as they are, under the name typed in it.
+    fn draw_create_card(&mut self, d: &mut Painter, state: &PanelState, card: Rect) {
+        let p = d.p;
+        let radius = Radii::all(px(RADII.md));
+        d.rect(card, p.raised, radius);
+        d.ring(card, radius, 1.0, d.veil(0.16));
+        let pad = px(space::L);
+        d.line(Rect::new(card.x + pad, card.y + px(10.0), card.w - pad * 2.0, px(24.0)), "New profile", px(text::LABEL.size), p.text, Align::Start);
+        let field = Rect::new(card.x + pad, card.y + px(42.0), card.w - pad * 2.0, px(28.0));
+        let at = self.acts.len();
+        self.acts.push(Act::Field { id: "prof_new".to_owned(), text: state.profile_name().to_owned() });
+        let hit = Hit::Act(at);
+        let editing = self.field.as_ref().is_some_and(|(id, _)| id == "prof_new");
+        d.rect(field, if editing { p.dim } else { d.hot(hit, p.field, p.dim) }, Radii::all(px(RADII.xs)));
+        if editing {
+            d.ring(field, Radii::all(px(RADII.xs)), 1.0, p.accent);
+        }
+        let typed = self.field.as_ref().filter(|(id, _)| id == "prof_new").map_or_else(|| state.profile_name().to_owned(), |(_, text)| text.clone());
+        let caret = editing && (self.clock * 2.0) as u32 % 2 == 0;
+        let (shown, ink) = if typed.is_empty() && !editing { ("Enter a name".to_owned(), p.muted) } else { (if caret { format!("{typed}|") } else { typed }, p.text) };
+        d.line(Rect::new(field.x + px(10.0), field.y, field.w - px(10.0), field.h), &shown, px(text::SMALL.size), ink, Align::Start);
+        d.region(hit, field);
+        let button = Rect::new(card.x + pad, card.bottom() - px(36.0), card.w - pad * 2.0, px(26.0));
+        let at = self.acts.len();
+        self.acts.push(Act::Press("prof_create".to_owned()));
+        let hit = Hit::Act(at);
+        d.rect(button, d.hot(hit, p.accent, color_up(p.accent)), Radii::all(px(RADII.xs)));
+        d.line(button, "Create", px(text::SMALL.size), p.on_accent, Align::Centre);
+        d.region(hit, button);
+    }
+
+    /// One profile: its icon, name and state, a star, and a menu of what can be done with it. A press on the card
+    /// applies it.
+    fn draw_profile_card(&mut self, d: &mut Painter, settings: &Settings, card: Rect, slot: usize) {
+        let p = d.p;
+        let radius = Radii::all(px(RADII.md));
+        let name = settings.names.get(slot).cloned().unwrap_or_default();
+        let saved = settings.profiles.get(slot).is_some_and(|code| !code.is_empty());
+        let active = settings.menu_prefs.active_profile == Some(slot);
+        let at = self.acts.len();
+        self.acts.push(Act::Press(format!("prof_apply_{slot}")));
+        let body = Hit::Act(at);
+        d.rect(card, d.hot(body, p.raised, color_up(p.raised)), radius);
+        if active {
+            d.ring(card, radius, 2.5, p.accent);
+        } else {
+            d.ring(card, radius, 1.0, d.veil(0.16));
+        }
+        d.region(body, card);
+        let pad = px(space::L);
+        let icon = PROFILE_ICONS[usize::from(settings.menu_prefs.icon(slot)).min(PROFILE_ICONS.len() - 1)];
+        d.glyph(Rect::new(card.x + pad, card.y + pad, px(30.0), px(30.0)), icon, px(26.0), if active { p.accent } else { p.text });
+        let label = Rect::new(card.x + pad, card.y + px(54.0), card.w - pad * 2.0, px(24.0));
+        if self.renaming == Some(slot) {
+            let at = self.acts.len();
+            self.acts.push(Act::Field { id: format!("prof_rename_{slot}"), text: name.clone() });
+            let hit = Hit::Act(at);
+            let shown = self.field.as_ref().filter(|(id, _)| *id == format!("prof_rename_{slot}")).map_or_else(|| name.clone(), |(_, text)| text.clone());
+            let caret = (self.clock * 2.0) as u32 % 2 == 0;
+            d.rect(label, p.dim, Radii::all(px(RADII.xs)));
+            d.ring(label, Radii::all(px(RADII.xs)), 1.0, p.accent);
+            d.line(Rect::new(label.x + px(8.0), label.y, label.w - px(8.0), label.h), &if caret { format!("{shown}|") } else { shown }, px(text::SMALL.size), p.text, Align::Start);
+            d.region(hit, label);
+        } else {
+            d.line(label, &name, px(text::LABEL.size), p.text, Align::Start);
+        }
+        let state = if !saved { "Saving..." } else if active { "Active" } else { "Saved" };
+        d.line(Rect::new(card.x + pad, card.y + px(80.0), card.w - pad * 2.0, px(20.0)), state, px(text::CAPTION.size), if active { p.accent } else { p.muted }, Align::Start);
+        // The star.
+        let starred = settings.menu_prefs.starred(slot);
+        let star = Rect::new(card.right() - pad - px(20.0), card.y + pad, px(20.0), px(20.0));
+        let at = self.acts.len();
+        self.acts.push(Act::Press(format!("prof_star_{slot}")));
+        let hit = Hit::Act(at);
+        d.glyph(star, if starred { Art::StarFilled } else { Art::Star }, px(18.0), if starred { p.star } else { d.hot(hit, p.muted, p.text) });
+        d.region(hit, star);
+        // The menu.
+        let dots = Rect::new(card.right() - pad - px(22.0), card.bottom() - pad - px(22.0), px(22.0), px(22.0));
+        let at = self.acts.len();
+        self.acts.push(Act::CardMenu(CardMenu { slot, name: name.clone(), starred, at: Vec2::new(dots.x, dots.bottom()) }));
+        let hit = Hit::Act(at);
+        d.glyph(dots, Art::DotsVertical, px(18.0), d.hot(hit, p.muted, p.text));
+        d.region(hit, dots);
+    }
+
+    /// The open card's menu.
+    fn draw_card_menu(&mut self, d: &mut Painter) {
+        let Some(menu) = self.card_menu.clone() else { return };
+        let n = menu.slot;
+        let items = vec![
+            ("Apply".to_owned(), format!("prof_apply_{n}"), true),
+            ("Save settings here".to_owned(), format!("prof_save_{n}"), true),
+            ("Rename".to_owned(), format!("prof_rename_go_{n}"), true),
+            ("Change icon".to_owned(), format!("prof_icon_{n}"), true),
+            (if menu.starred { "Remove favorite" } else { "Favorite" }.to_owned(), format!("prof_star_{n}"), true),
+            ("Clone".to_owned(), format!("prof_clone_{n}"), true),
+            ("Share code".to_owned(), format!("prof_share_{n}"), true),
+            ("Delete".to_owned(), format!("prof_delete_{n}"), true),
+        ];
+        self.draw_item_menu(d, menu.at, items);
     }
 
     /// Runs one frame of a settings page.
@@ -1654,15 +1845,26 @@ impl GuiMenu {
                 Hit::Act(n) => match self.acts.get(n).cloned() {
                     Some(Act::Toggle { id, on }) => vec![Action::EventValue(id, if on { 0.0 } else { 1.0 })],
                     Some(Act::Press(id)) => {
+                        let menu = self.card_menu.take();
                         self.row_menu = None;
-                        vec![Action::Event(id)]
+                        match self.local_press(&id, menu.as_ref()) {
+                            Some(actions) => actions,
+                            None => vec![Action::Event(id)],
+                        }
                     }
                     Some(Act::RowMenu(menu)) => {
                         self.row_menu = Some(menu);
+                        self.card_menu = None;
+                        Vec::new()
+                    }
+                    Some(Act::CardMenu(menu)) => {
+                        self.card_menu = Some(menu);
+                        self.row_menu = None;
                         Vec::new()
                     }
                     Some(Act::Dismiss) => {
                         self.row_menu = None;
+                        self.card_menu = None;
                         Vec::new()
                     }
                     _ => Vec::new(),
@@ -1677,6 +1879,33 @@ impl GuiMenu {
                     self.row_menu = Some(RowMenu { at: Vec2::new(at.x + px(22.0), at.y), ..self.rows[i].clone() });
                 }
             }
+        }
+    }
+
+    /// The Profiles page's presses that only change the page: a tab, renaming a card, and the ones that go to the
+    /// Config page (the codes). None for the rest, which are events for the settings.
+    fn local_press(&mut self, id: &str, menu: Option<&CardMenu>) -> Option<Vec<Action>> {
+        if let Some(tab) = id.strip_prefix("prof_tab_").and_then(|n| n.parse::<usize>().ok()) {
+            self.prof_tab = tab.min(1);
+            return Some(Vec::new());
+        }
+        match id {
+            "prof_to_codes" => {
+                self.virt = None;
+                Some(vec![Action::Event("tab_7".to_owned())])
+            }
+            _ if id.starts_with("prof_share_") => {
+                self.virt = None;
+                Some(vec![Action::Event(id.to_owned()), Action::Event("tab_7".to_owned())])
+            }
+            _ if id.starts_with("prof_rename_go_") => {
+                let slot = id["prof_rename_go_".len()..].parse::<usize>().ok()?;
+                let name = menu.map(|menu| menu.name.clone()).unwrap_or_default();
+                self.renaming = Some(slot);
+                self.field = Some((format!("prof_rename_{slot}"), name));
+                Some(Vec::new())
+            }
+            _ => None,
         }
     }
 
@@ -1736,7 +1965,7 @@ impl GuiMenu {
         let title = if sub_tabs && !page.element.is_empty() { page.element } else { page.title };
         let pane = self.shell(&mut d, title, tab, "Search options...", state.option_query());
         // The overlays ease in when they appear and are at rest when they are not there.
-        for (i, present) in [page.picker.is_some(), page.popup.is_some(), self.row_menu.is_some()].into_iter().enumerate() {
+        for (i, present) in [page.picker.is_some(), page.popup.is_some(), self.row_menu.is_some() || self.card_menu.is_some()].into_iter().enumerate() {
             if present && self.prefs.animations {
                 self.pop[i].set_target(1.0);
                 self.pop[i].step(input.dt);
@@ -1788,9 +2017,13 @@ impl GuiMenu {
         let scroll = self.scroll.value();
         let mut y = view.y - scroll;
         let gap = px(space::S);
-        let themes = self.virt == Some(menu_v2::THEMES);
-        if themes {
+        let profiles = self.virt == Some(menu_v2::PROFILES);
+        let themes = self.virt == Some(menu_v2::THEMES) || profiles;
+        if self.virt == Some(menu_v2::THEMES) {
             y = self.draw_themes(&mut d, view, y, settings.menu_light);
+        }
+        if profiles {
+            y = self.draw_profiles(&mut d, settings, state, view, y);
         }
         for group in page.groups.iter().filter(|_| !themes) {
             // The heading collapses its section.
@@ -1843,6 +2076,7 @@ impl GuiMenu {
             self.draw_picker(&mut d, picker);
         }
         self.draw_row_menu(&mut d);
+        self.draw_card_menu(&mut d);
         self.overlay(&mut d);
         d.scene.push(Primitive::PopOpacity);
         d.scene
@@ -2298,6 +2532,75 @@ mod tests {
         state.event(&mut settings, "ed_ok", 1.0);
         assert!(state.picker_view().is_none());
         assert_eq!(crate::config::color_rgb(settings.hit_color), 0xC62828);
+    }
+
+    fn profiles_page() -> (Settings, PanelState, GuiMenu) {
+        let mut settings = Settings::default();
+        settings.names = vec!["Ranked".into(), "Scrims".into()];
+        settings.profiles = vec!["code".into(), "code".into()];
+        settings.menu_prefs.set_star(1, true);
+        settings.menu_prefs.active_profile = Some(0);
+        let mut menu = GuiMenu::default();
+        menu.virt = Some(menu_v2::PROFILES);
+        for _ in 0..120 {
+            menu.page_frame(&settings, &PanelState::default(), 6, input(None));
+        }
+        (settings, PanelState::default(), menu)
+    }
+
+    fn press_of(menu: &mut GuiMenu, scene: &Scene, wanted: &str) -> Option<Vec2> {
+        let n = menu.acts.iter().position(|a| matches!(a, Act::Press(id) if id == wanted))?;
+        let r = scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(Hit::Act(n)))?.rect;
+        Some(Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0))
+    }
+
+    #[test]
+    fn the_profiles_page_has_a_card_to_create_and_one_for_each_profile_and_a_tab_for_favorites() {
+        let (settings, state, mut menu) = profiles_page();
+        let (scene, _) = menu.page_frame(&settings, &state, 6, input(None));
+        for id in ["prof_create", "prof_apply_0", "prof_apply_1", "prof_star_0", "prof_tab_1", "prof_to_codes"] {
+            assert!(menu.acts.iter().any(|a| matches!(a, Act::Press(p) if p == id)), "{id}");
+        }
+        assert!(menu.acts.iter().any(|a| matches!(a, Act::Field { id, .. } if id == "prof_new")));
+        assert_eq!(menu.acts.iter().filter(|a| matches!(a, Act::CardMenu(_))).count(), 2);
+        // The Favorites tab shows only the starred profile and no card to create.
+        let at = press_of(&mut menu, &scene, "prof_tab_1").unwrap();
+        menu.page_frame(&settings, &state, 6, Input { pressed: true, held: true, ..input(Some(at)) });
+        menu.page_frame(&settings, &state, 6, input(Some(at)));
+        menu.page_frame(&settings, &state, 6, input(None));
+        assert!(menu.acts.iter().any(|a| matches!(a, Act::Press(p) if p == "prof_apply_1")));
+        assert!(!menu.acts.iter().any(|a| matches!(a, Act::Press(p) if p == "prof_apply_0" || p == "prof_create")));
+    }
+
+    #[test]
+    fn a_card_applies_on_a_click_and_its_menu_can_rename_it() {
+        let (settings, state, mut menu) = profiles_page();
+        let (scene, _) = menu.page_frame(&settings, &state, 6, input(None));
+        // The dots open the menu, whose items are events for the profile.
+        let n = menu.acts.iter().position(|a| matches!(a, Act::CardMenu(m) if m.slot == 1)).unwrap();
+        let r = scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(Hit::Act(n))).unwrap().rect;
+        let dots = Some(Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0));
+        menu.page_frame(&settings, &state, 6, Input { pressed: true, held: true, ..input(dots) });
+        menu.page_frame(&settings, &state, 6, input(dots));
+        let (scene, _) = menu.page_frame(&settings, &state, 6, input(dots));
+        for id in ["prof_apply_1", "prof_clone_1", "prof_delete_1", "prof_share_1", "prof_icon_1", "prof_star_1", "prof_rename_go_1"] {
+            assert!(menu.acts.iter().any(|a| matches!(a, Act::Press(p) if p == id)), "{id} is in the menu");
+        }
+        // Rename starts a field on the card with the name in it.
+        let at = press_of(&mut menu, &scene, "prof_rename_go_1").unwrap();
+        menu.page_frame(&settings, &state, 6, Input { pressed: true, held: true, ..input(Some(at)) });
+        menu.page_frame(&settings, &state, 6, input(Some(at)));
+        assert_eq!(menu.renaming, Some(1));
+        assert_eq!(menu.field.as_ref().map(|(id, text)| (id.as_str(), text.as_str())), Some(("prof_rename_1", "Scrims")));
+        menu.page_frame(&settings, &state, 6, input(None));
+        assert!(menu.acts.iter().any(|a| matches!(a, Act::Field { id, .. } if id == "prof_rename_1")));
+        // A press on a card applies it.
+        let (settings, state, mut menu) = profiles_page();
+        let (scene, _) = menu.page_frame(&settings, &state, 6, input(None));
+        let at = press_of(&mut menu, &scene, "prof_apply_0").unwrap();
+        menu.page_frame(&settings, &state, 6, Input { pressed: true, held: true, ..input(Some(at)) });
+        let (_, actions) = menu.page_frame(&settings, &state, 6, input(Some(at)));
+        assert!(actions.iter().any(|a| matches!(a, Action::Event(id) if id == "prof_apply_0")), "{actions:?}");
     }
 
     #[test]

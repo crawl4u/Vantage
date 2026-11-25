@@ -278,6 +278,8 @@ impl std::ops::IndexMut<usize> for Scroll {
 
 #[derive(Default)]
 pub struct PanelState {
+    /// The name typed in the Profiles page's Create card.
+    profile_name: String,
     /// A modifier pressed while a key is being bound, which binds by itself if no key follows it.
     pending_modifier: Option<String>,
     capturing: Option<Bind>,
@@ -1072,6 +1074,11 @@ impl PanelState {
     }
 
     fn handle(&mut self, settings: &mut Settings, id: &str, value: f32) -> Effect {
+        if id.starts_with("prof_") {
+            if let Some(effect) = self.profile_event(settings, id) {
+                return effect;
+            }
+        }
         // The redesigned pages' lists of values: a choice opens its list, a value picks, and anything else closes it.
         if let Some(real) = id.strip_prefix("choose_") {
             self.choice = Some(real.to_owned());
@@ -1237,6 +1244,101 @@ impl PanelState {
         self.apply(settings, id, value)
     }
 
+    /// The name typed in the Create card.
+    #[must_use]
+    pub fn profile_name(&self) -> &str {
+        &self.profile_name
+    }
+
+    /// Whether profile `slot` exists: it holds a setup or has been named and is being saved.
+    #[must_use]
+    pub fn profile_used(settings: &Settings, slot: usize) -> bool {
+        settings.profiles.get(slot).is_some_and(|code| !code.is_empty()) || settings.names.get(slot).is_some_and(|name| !name.is_empty())
+    }
+
+    /// The first slot no profile uses.
+    fn free_profile(settings: &Settings) -> Option<usize> {
+        (0..crate::setups::SLOTS).find(|slot| !Self::profile_used(settings, *slot))
+    }
+
+    /// `wanted` made different from every profile's name by a number at its end.
+    fn unique_profile_name(settings: &Settings, wanted: &str) -> String {
+        let taken = |name: &str| settings.names.iter().any(|other| other == name);
+        let base = crate::setups::clean_name(wanted);
+        if !base.is_empty() && !taken(&base) {
+            return base;
+        }
+        let stem: String = if base.is_empty() { "Profile".to_owned() } else { base.chars().take(crate::setups::NAME_CHARS - 3).collect() };
+        (2..).map(|n| format!("{stem} {n}")).find(|name| !taken(name)).unwrap_or(stem)
+    }
+
+    /// The Profiles page's buttons. None when `id` is not one of them.
+    fn profile_event(&mut self, settings: &mut Settings, id: &str) -> Option<Effect> {
+        let slot_of = |prefix: &str| id.strip_prefix(prefix).and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < crate::setups::SLOTS);
+        let mut effect = Effect { save: true, republish: true, ..Effect::default() };
+        settings.names.resize(crate::setups::SLOTS, String::new());
+        settings.profiles.resize(crate::setups::SLOTS, String::new());
+        if id == "prof_create" {
+            let Some(slot) = Self::free_profile(settings) else {
+                self.toast(&format!("All {} profiles are in use", crate::setups::SLOTS));
+                return Some(Effect { republish: true, ..Effect::default() });
+            };
+            let used = (0..crate::setups::SLOTS).filter(|n| Self::profile_used(settings, *n)).count();
+            let wanted = if self.profile_name.trim().is_empty() { format!("Profile {}", used + 1) } else { self.profile_name.clone() };
+            settings.names[slot] = Self::unique_profile_name(settings, &wanted);
+            settings.menu_prefs.set_icon(slot, 0);
+            settings.menu_prefs.set_star(slot, false);
+            settings.menu_prefs.active_profile = Some(slot);
+            self.profile_name.clear();
+            self.setups.select(slot);
+            self.setups.save();
+        } else if let Some(slot) = slot_of("prof_apply_") {
+            if !settings.profiles[slot].is_empty() {
+                settings.menu_prefs.active_profile = Some(slot);
+            }
+            self.setups.select(slot);
+            self.setups.load(settings);
+        } else if let Some(slot) = slot_of("prof_save_") {
+            // The profile takes the settings as they are now.
+            self.setups.select(slot);
+            self.setups.save();
+            settings.menu_prefs.active_profile = Some(slot);
+        } else if let Some(slot) = slot_of("prof_clone_") {
+            let Some(copy) = Self::free_profile(settings) else {
+                self.toast(&format!("All {} profiles are in use", crate::setups::SLOTS));
+                return Some(Effect { republish: true, ..Effect::default() });
+            };
+            let name = format!("{} copy", settings.names[slot]);
+            settings.names[copy] = Self::unique_profile_name(settings, &name);
+            settings.profiles[copy] = settings.profiles[slot].clone();
+            let (icon, star) = (settings.menu_prefs.icon(slot), settings.menu_prefs.starred(slot));
+            settings.menu_prefs.set_icon(copy, icon);
+            settings.menu_prefs.set_star(copy, star);
+            self.toast("Profile copied");
+        } else if let Some(slot) = slot_of("prof_delete_") {
+            settings.profiles[slot].clear();
+            settings.names[slot].clear();
+            settings.menu_prefs.forget(slot);
+            self.toast("Profile deleted");
+        } else if let Some(slot) = slot_of("prof_star_") {
+            let on = !settings.menu_prefs.starred(slot);
+            settings.menu_prefs.set_star(slot, on);
+        } else if let Some(slot) = slot_of("prof_icon_") {
+            let next = (settings.menu_prefs.icon(slot) as usize + 1) % crate::menu_prefs::PROFILE_ICONS;
+            settings.menu_prefs.set_icon(slot, next as u8);
+        } else if let Some(slot) = slot_of("prof_share_") {
+            self.setups.show(settings, slot);
+            effect.save = false;
+        } else {
+            return None;
+        }
+        self.setups.refresh(settings);
+        if let Some(message) = self.setups.take_message() {
+            self.toast(&message);
+        }
+        Some(effect)
+    }
+
     /// The Config page's buttons. None when `id` is not one of them.
     fn setup_event(&mut self, settings: &mut Settings, id: &str) -> Option<Effect> {
         let mut effect = Effect::default();
@@ -1284,6 +1386,29 @@ impl PanelState {
                 } else if self.names_dirty {
                     self.names_dirty = false;
                     effect.save = true;
+                }
+            }
+            // The Create card's name, kept as it is typed.
+            "prof_new" => {
+                self.profile_name = text.chars().filter(|c| !c.is_control()).take(crate::setups::NAME_CHARS).collect();
+                effect.republish = false;
+            }
+            // A profile's name, edited on its card.
+            _ if id.starts_with("prof_rename_") => {
+                if let Some(slot) = id["prof_rename_".len()..].parse::<usize>().ok().filter(|n| *n < crate::setups::SLOTS) {
+                    let wanted = crate::setups::clean_name(text);
+                    if !wanted.is_empty() && settings.names.get(slot) != Some(&wanted) {
+                        settings.names.resize(crate::setups::SLOTS, String::new());
+                        let others_have = settings.names.iter().enumerate().any(|(n, name)| n != slot && *name == wanted);
+                        if !others_have {
+                            settings.names[slot] = wanted;
+                            self.names_dirty = true;
+                        }
+                    }
+                    if !live && self.names_dirty {
+                        self.names_dirty = false;
+                        effect.save = true;
+                    }
                 }
             }
             "cfg_in" => {
@@ -2923,6 +3048,60 @@ mod tests {
         let outside: Vec<usize> = full.iter().copied().filter(|n| !shown.contains(n)).collect();
         let builtin_outside: Vec<usize> = (0..full.len()).filter(|n| !shown.contains(n)).collect();
         assert_eq!(outside, builtin_outside);
+    }
+
+    #[test]
+    fn profiles_are_made_applied_copied_renamed_and_deleted() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        let run = |state: &mut PanelState, settings: &mut Settings| {
+            for _ in 0..80 {
+                state.work(settings);
+            }
+        };
+        // Create one with a typed name: it is saved from the settings as they are.
+        settings.borders = true;
+        state.field(&mut settings, "prof_new", "Ranked", true);
+        assert!(state.event(&mut settings, "prof_create", 1.0).save);
+        run(&mut state, &mut settings);
+        assert_eq!(settings.names[0], "Ranked");
+        assert!(!settings.profiles[0].is_empty(), "the setup was saved");
+        assert_eq!(settings.menu_prefs.active_profile, Some(0));
+        assert_eq!(state.profile_name(), "", "the name field is empty again");
+        // Another with the same name gets a number; an empty name gets "Profile N".
+        state.field(&mut settings, "prof_new", "Ranked", true);
+        state.event(&mut settings, "prof_create", 1.0);
+        run(&mut state, &mut settings);
+        assert_eq!(settings.names[1], "Ranked 2");
+        state.event(&mut settings, "prof_create", 1.0);
+        run(&mut state, &mut settings);
+        assert_eq!(settings.names[2], "Profile 3");
+        // Applying puts the saved setup back.
+        settings.borders = false;
+        state.event(&mut settings, "prof_apply_0", 1.0);
+        run(&mut state, &mut settings);
+        assert!(settings.borders, "the profile's setup is loaded");
+        // Star, icon, clone and rename.
+        state.event(&mut settings, "prof_star_0", 1.0);
+        state.event(&mut settings, "prof_icon_0", 1.0);
+        assert!(settings.menu_prefs.starred(0) && settings.menu_prefs.icon(0) == 1);
+        state.event(&mut settings, "prof_clone_0", 1.0);
+        assert_eq!(settings.names[3], "Ranked copy");
+        assert_eq!(settings.profiles[3], settings.profiles[0]);
+        assert!(settings.menu_prefs.starred(3) && settings.menu_prefs.icon(3) == 1, "a copy keeps the look");
+        state.field(&mut settings, "prof_rename_3", "Scrims", false);
+        assert_eq!(settings.names[3], "Scrims");
+        state.field(&mut settings, "prof_rename_3", "Ranked", false);
+        assert_eq!(settings.names[3], "Scrims", "a name another profile has is refused");
+        // Delete forgets everything about it.
+        state.event(&mut settings, "prof_delete_0", 1.0);
+        assert!(settings.names[0].is_empty() && settings.profiles[0].is_empty());
+        assert!(!settings.menu_prefs.starred(0) && settings.menu_prefs.active_profile.is_none());
+        assert!(PanelState::profile_used(&settings, 1) && !PanelState::profile_used(&settings, 0));
+        // The first free slot is the one made next.
+        state.field(&mut settings, "prof_new", "Again", true);
+        state.event(&mut settings, "prof_create", 1.0);
+        assert_eq!(settings.names[0], "Again");
     }
 
     #[test]

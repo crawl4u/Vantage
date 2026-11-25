@@ -14,16 +14,25 @@ pub struct MenuPrefs {
     pub reduce_transparency: bool,
     /// The page sections the player flipped from how they start, as `tab:heading`.
     pub flipped: Vec<String>,
+    /// The icon chosen for each profile, by slot (an index into the Profiles page's icons).
+    pub profile_icons: Vec<u8>,
+    /// Which profiles are favourites, by slot.
+    pub profile_stars: Vec<bool>,
+    /// The profile last made or applied, shown with a bright outline.
+    pub active_profile: Option<usize>,
 }
 
 impl Default for MenuPrefs {
     fn default() -> Self {
-        Self { more_actions: true, animations: true, reduce_transparency: false, flipped: Vec::new() }
+        Self { more_actions: true, animations: true, reduce_transparency: false, flipped: Vec::new(), profile_icons: Vec::new(), profile_stars: Vec::new(), active_profile: None }
     }
 }
 
 /// Most flipped sections kept.
 pub const MAX_FLIPPED: usize = 200;
+
+/// How many icons a profile can wear: the Profiles page cycles through them.
+pub const PROFILE_ICONS: usize = 10;
 
 /// Each preference as (control id, name, help).
 pub const PREFS: [(&str, &str, &str); 3] = [
@@ -33,6 +42,47 @@ pub const PREFS: [(&str, &str, &str); 3] = [
 ];
 
 impl MenuPrefs {
+    /// The icon of a profile.
+    #[must_use]
+    pub fn icon(&self, slot: usize) -> u8 {
+        self.profile_icons.get(slot).copied().unwrap_or(0)
+    }
+
+    /// Whether a profile is a favourite.
+    #[must_use]
+    pub fn starred(&self, slot: usize) -> bool {
+        self.profile_stars.get(slot).copied().unwrap_or(false)
+    }
+
+    /// Sets a profile's icon, growing the list as needed.
+    pub fn set_icon(&mut self, slot: usize, icon: u8) {
+        if self.profile_icons.len() <= slot {
+            self.profile_icons.resize(slot + 1, 0);
+        }
+        self.profile_icons[slot] = icon;
+    }
+
+    /// Sets whether a profile is a favourite.
+    pub fn set_star(&mut self, slot: usize, on: bool) {
+        if self.profile_stars.len() <= slot {
+            self.profile_stars.resize(slot + 1, false);
+        }
+        self.profile_stars[slot] = on;
+    }
+
+    /// Forgets a profile's icon and star, when the profile is deleted.
+    pub fn forget(&mut self, slot: usize) {
+        if let Some(icon) = self.profile_icons.get_mut(slot) {
+            *icon = 0;
+        }
+        if let Some(star) = self.profile_stars.get_mut(slot) {
+            *star = false;
+        }
+        if self.active_profile == Some(slot) {
+            self.active_profile = None;
+        }
+    }
+
     /// The switch behind control `id`.
     #[must_use]
     pub fn get(&self, id: &str) -> Option<bool> {
