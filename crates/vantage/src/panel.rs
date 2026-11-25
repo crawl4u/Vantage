@@ -540,6 +540,16 @@ impl PanelState {
         starts_collapsed != self.flipped.iter().any(|(t, h)| *t == tab && h == heading)
     }
 
+    /// Takes the sections the player flipped in an earlier session from the settings.
+    pub fn restore_sections(&mut self, settings: &Settings) {
+        self.flipped = settings
+            .menu_prefs
+            .flipped
+            .iter()
+            .filter_map(|entry| entry.split_once(':').and_then(|(tab, heading)| Some((tab.parse().ok()?, heading.to_owned()))))
+            .collect();
+    }
+
     /// Whether section `heading` of page `tab` is the one an accordion page keeps open.
     pub fn open_section(&self, tab: usize, heading: &str) -> bool {
         self.open_section.as_ref().is_some_and(|(t, h)| *t == tab && h == heading)
@@ -1126,7 +1136,10 @@ impl PanelState {
                 None => self.flipped.push(key.clone()),
             }
             self.open_section = if self.open_section.as_ref() == Some(&key) { None } else { Some(key) };
-            return Effect { republish: true, ..Effect::default() };
+            // Which sections are flipped is remembered between sessions.
+            settings.menu_prefs.flipped = self.flipped.iter().map(|(tab, heading)| format!("{tab}:{heading}")).collect();
+            settings.menu_prefs.flipped.truncate(crate::menu_prefs::MAX_FLIPPED);
+            return Effect { save: true, republish: true, ..Effect::default() };
         }
         // The colour picker's square and strips.
         if matches!(id, "pk_x" | "pk_y" | "pk_hue" | "pk_op") && self.hex_open() {
@@ -3020,6 +3033,26 @@ mod tests {
         state.event(&mut settings, "zoom_key", 1.0);
         state.capture_with(&mut settings, &held(&["KeyZ"]), &held(&["ControlLeft", "KeyZ"]));
         assert_eq!(settings.zoom.keys.zoom, "KeyZ");
+    }
+
+    #[test]
+    fn flipped_sections_are_remembered_between_sessions() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        state.event(&mut settings, "tab_6", 1.0);
+        assert!(!state.section_collapsed(6, "group_general", false));
+        assert!(state.event(&mut settings, "group_general", 1.0).save);
+        assert!(state.section_collapsed(6, "group_general", false));
+        // A new session reads them back from the settings, including through a save.
+        let saved: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        let mut next = PanelState::default();
+        next.restore_sections(&saved);
+        assert!(next.section_collapsed(6, "group_general", false));
+        // Flipping it back forgets it.
+        next.event(&mut settings, "tab_6", 1.0);
+        next.event(&mut settings, "group_general", 1.0);
+        assert!(settings.menu_prefs.flipped.is_empty());
+        assert!(!next.section_collapsed(6, "group_general", false));
     }
 
     #[test]

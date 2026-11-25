@@ -12,13 +12,18 @@ pub struct MenuPrefs {
     pub animations: bool,
     /// The panels are opaque instead of see-through.
     pub reduce_transparency: bool,
+    /// The page sections the player flipped from how they start, as `tab:heading`.
+    pub flipped: Vec<String>,
 }
 
 impl Default for MenuPrefs {
     fn default() -> Self {
-        Self { more_actions: true, animations: true, reduce_transparency: false }
+        Self { more_actions: true, animations: true, reduce_transparency: false, flipped: Vec::new() }
     }
 }
+
+/// Most flipped sections kept.
+pub const MAX_FLIPPED: usize = 200;
 
 /// Each preference as (control id, name, help).
 pub const PREFS: [(&str, &str, &str); 3] = [

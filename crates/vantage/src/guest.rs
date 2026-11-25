@@ -546,6 +546,7 @@ impl Guest for Mod {
                 Ok(text) => Settings::from_json(&text),
                 Err(_) => Settings::default(),
             };
+            state.panel.restore_sections(&state.settings);
             state.apply(Effect { republish: true, rebind: true, ..Effect::default() });
         });
     }
