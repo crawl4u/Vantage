@@ -67,7 +67,7 @@ pub fn help(id: &str) -> Option<&'static str> {
         "active_color" => "The colour of a value that is on.",
         "gp_name_no_bg" => "Hides the dark box behind a nametag.",
         "gp_name_self" => "Shows your own nametag too.",
-        _ => return None,
+        _ => return crate::effects::CONTROLS.iter().find(|c| c.id == id).map(|c| c.help).filter(|help| !help.is_empty()),
     })
 }
 

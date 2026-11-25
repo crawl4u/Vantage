@@ -971,9 +971,10 @@ impl GuiMenu {
             let clicked = routed.unwrap_or_else(|| mods_click(up, &cards, &order, &chips));
             for action in clicked {
                 match action {
-                    // An effect's card shows the Effects page, as a sidebar entry shows its page.
-                    Action::Event(id) if id == menu_v2::EFFECTS_OPEN => {
-                        self.virt = Some(menu_v2::EFFECTS);
+                    // An effect's card shows that effect's page, as a sidebar entry shows its page.
+                    Action::Event(id) if menu_v2::EFFECT_OPEN.contains(&id.as_str()) => {
+                        let n = menu_v2::EFFECT_OPEN.iter().position(|open| *open == id).unwrap_or(0);
+                        self.virt = Some(menu_v2::EFFECT_PAGE + n);
                         actions.push(Action::Event("tab_6".to_owned()));
                     }
                     other => actions.push(other),

@@ -77,9 +77,11 @@ fn open_ids() -> &'static [String] {
 /// One card per mod, with its switch and favourite taken from `settings`.
 #[must_use]
 /// The screen effects, each a card of the Mods page beside the mods: its switch's id and its name. A card opens the Effects page.
-pub const EFFECT_CARDS: [(&str, &str); 3] = [("fx_fog_on", "Fog"), ("fx_tint_on", "Damage tint"), ("fx_blur_on", "Motion blur")];
-/// The open id of an effect's card, which the toolkit answers by showing the Effects page.
-pub const EFFECTS_OPEN: &str = "open_effects";
+pub const EFFECT_CARDS: [(&str, &str); 2] = [("fx_tint_on", "Damage tint"), ("fx_blur_on", "Motion blur")];
+/// The open id of each effect's card, in the order of `EFFECT_CARDS`: the toolkit answers it by showing that effect's page.
+pub const EFFECT_OPEN: [&str; 2] = ["open_fx_0", "open_fx_1"];
+/// The first of the effects' own pages, one for each of `EFFECT_CARDS`.
+pub const EFFECT_PAGE: usize = 109;
 
 /// The id of the card `id` names, a mod or an effect.
 #[must_use]
@@ -103,7 +105,7 @@ pub fn cards<'a>(settings: &'a Settings, state: &'a PanelState) -> Vec<Card<'a>>
             icon: icon_names.get(i).copied().unwrap_or(""),
             open: open.get(i).map_or("", String::as_str),
         })
-        .chain(EFFECT_CARDS.iter().map(|&(id, name)| Card {
+        .chain(EFFECT_CARDS.iter().zip(EFFECT_OPEN).map(|(&(id, name), open)| Card {
             id,
             name,
             category: CATEGORIES[1],
@@ -111,7 +113,7 @@ pub fn cards<'a>(settings: &'a Settings, state: &'a PanelState) -> Vec<Card<'a>>
             favorite: settings.favorites.iter().any(|f| f == id),
             hidden: settings.hidden_mods.iter().any(|h| h == id),
             icon: "",
-            open: EFFECTS_OPEN,
+            open,
         }))
         .collect()
 }
@@ -173,7 +175,7 @@ pub fn gui_sidebar(tab: usize, virt: Option<usize>) -> Vec<(&'static str, Vec<Gu
 }
 
 /// The Effects page: a section for each effect, its switch first.
-fn effects_view<R>(settings: &Settings, state: &PanelState, f: &mut dyn FnMut(&PageView<'_>) -> R) -> R {
+fn effects_view<R>(settings: &Settings, state: &PanelState, only: Option<usize>, f: &mut dyn FnMut(&PageView<'_>) -> R) -> R {
     use crate::effects::{CONTROLS as FX, Kind as FxKind};
     let defaults = Settings::default();
     // A choice opens its list of values on press, so its control is declared under its own id.
@@ -197,7 +199,10 @@ fn effects_view<R>(settings: &Settings, state: &PanelState, f: &mut dyn FnMut(&P
     let mut start = 0;
     for end in 1..=FX.len() {
         if end == FX.len() || FX[end].section != FX[start].section {
-            groups.push(Group { title: FX[start].section, collapsed: state.section_collapsed(EFFECTS, &options::group_id(FX[start].section), false), options: &opts[start..end] });
+            // An effect's own page lists its section alone.
+            if only.is_none_or(|n| FX[start].section == EFFECT_CARDS[n].1) {
+                groups.push(Group { title: FX[start].section, collapsed: state.section_collapsed(EFFECTS, &options::group_id(FX[start].section), false), options: &opts[start..end] });
+            }
             start = end;
         }
     }
@@ -205,7 +210,8 @@ fn effects_view<R>(settings: &Settings, state: &PanelState, f: &mut dyn FnMut(&P
         Value::Choice(selected, names) => Some(options::Popup { title: "Colour", options: names, selected: selected.min(names.len().saturating_sub(1)) }),
         _ => None,
     });
-    f(&PageView { title: "Effects", groups: &groups, popup: popup.as_ref(), picker: None, element: "", has_text: false })
+    let title = only.map_or("Effects", |n| EFFECT_CARDS[n].1);
+    f(&PageView { title, groups: &groups, popup: popup.as_ref(), picker: None, element: "", has_text: false })
 }
 
 /// Whether an option can be changed right now.
@@ -246,7 +252,10 @@ pub fn display(settings: &Settings, state: &PanelState, id: &str) -> Display {
 /// A page the toolkit draws that no tab backs (Keybinds and Preferences split the General tab's groups).
 pub fn with_virtual<R>(settings: &Settings, state: &PanelState, page: usize, f: &mut dyn FnMut(&PageView<'_>) -> R) -> R {
     if page == EFFECTS {
-        return effects_view(settings, state, f);
+        return effects_view(settings, state, None, f);
+    }
+    if (EFFECT_PAGE..EFFECT_PAGE + EFFECT_CARDS.len()).contains(&page) {
+        return effects_view(settings, state, Some(page - EFFECT_PAGE), f);
     }
     if page == PROFILES {
         return f(&PageView { title: "Profiles", groups: &[], popup: None, picker: None, element: "", has_text: false });
@@ -648,9 +657,23 @@ fn rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Setting
             Row { id: "zoom_key", label: "Zoom key", value, changed, section: None }
         }))
         .chain(rows_of(settings, state, defaults, tab))
+        .chain((tab == WEATHER_PAGE).then(|| fog_rows(settings, state, defaults)).into_iter().flatten())
         .chain((tab == KEYBINDS_PAGE).then(|| appearance_row(settings, state, defaults)))
         .chain((tab == KEYBINDS_PAGE).then(|| preference_rows(settings, state, defaults)).into_iter().flatten())
         .chain((tab == KEYBINDS_PAGE).then(|| keybind_rows(settings, state, defaults)).into_iter().flatten())
+        .collect()
+}
+
+/// The fog's options, which sit under the Weather changer: its switch, distances, thickness and colour.
+fn fog_rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Settings) -> Vec<Row<'a>> {
+    crate::effects::CONTROLS
+        .iter()
+        .filter(|c| c.section == "Fog")
+        .map(|c| {
+            let value = crate::panel::value(settings, state, c.id);
+            let changed = !same(&value, &crate::panel::value(defaults, state, c.id));
+            Row { id: c.id, label: c.label, value, changed, section: Some("Fog") }
+        })
         .collect()
 }
 
@@ -658,6 +681,8 @@ fn rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Setting
 const LAYOUT_PAGE: usize = 1;
 /// The Zoom page.
 const ZOOM_PAGE: usize = 4;
+/// The Weather changer page, which also holds the fog.
+const WEATHER_PAGE: usize = 12;
 /// The Overlay Tweaks page.
 const GLASS_PAGE: usize = 25;
 
@@ -1190,11 +1215,26 @@ mod tests {
         let cards = cards(&settings, &state);
         // The mods, then a card for each screen effect.
         assert_eq!(cards.len(), MODS.len() + EFFECT_CARDS.len());
-        assert!(cards[MODS.len()..].iter().zip(EFFECT_CARDS).all(|(card, (id, name))| card.id == id && card.name == name && card.open == EFFECTS_OPEN));
+        assert!(cards[MODS.len()..].iter().zip(EFFECT_CARDS).zip(EFFECT_OPEN).all(|((card, (id, name)), open)| card.id == id && card.name == name && card.open == open));
         for card in &cards {
             assert!(!card.name.is_empty(), "{} has no name", card.id);
             assert!(CATEGORIES.contains(&card.category));
         }
+    }
+
+    #[test]
+    fn the_fog_is_set_under_the_weather_changer_and_has_no_card_of_its_own() {
+        let settings = Settings::default();
+        let state = PanelState::default();
+        let ids = with_page(&settings, &state, WEATHER_PAGE, &mut |v| v.groups.iter().flat_map(|g| g.options.iter().map(|o| o.id.to_owned())).collect::<Vec<_>>());
+        for id in ["fx_fog_on", "fx_fog_start", "fx_fog_end", "fx_fog_strength", "choose_fx_fog_color"] {
+            assert!(ids.iter().any(|shown| shown == id), "{id} is on the Weather changer's page");
+        }
+        assert!(!cards(&settings, &state).iter().any(|card| card.id.starts_with("fx_fog")));
+        // Each effect's own page lists its section alone.
+        let sections = |n: usize| with_virtual(&settings, &state, EFFECT_PAGE + n, &mut |v| v.groups.iter().map(|g| g.title.to_owned()).collect::<Vec<_>>());
+        assert_eq!(sections(0), ["Damage tint"]);
+        assert_eq!(sections(1), ["Motion blur"]);
     }
 
     #[test]

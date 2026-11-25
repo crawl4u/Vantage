@@ -647,9 +647,10 @@ impl PanelState {
     pub fn grid_order(&self, settings: &Settings) -> Vec<usize> {
         let words = self.search.to_lowercase();
         let on = |id: &str| matches!(value(settings, self, id), Value::Toggle(true));
-        let mut order: Vec<usize> = (0..crate::menu_controls::MODS.len())
+        let mut order: Vec<usize> = (0..card_count())
             .filter(|n| {
-                let (id, name, category) = crate::menu_controls::MODS[*n];
+                let (id, name, category) = card_info(*n);
+                let name = name.as_str();
                 let hidden = settings.hidden_mods.iter().any(|h| h == id);
                 // A hidden card shows only under the Hidden chip.
                 let in_filter = match self.filter {
@@ -670,8 +671,8 @@ impl PanelState {
                 let rank = custom_ranks(settings);
                 order.sort_by_key(|n| rank[*n]);
             }
-            1 => order.sort_by_key(|n| crate::menu_controls::MODS[*n].1),
-            2 => order.sort_by_key(|n| (!on(crate::menu_controls::MODS[*n].0), *n)),
+            1 => order.sort_by_key(|n| card_info(*n).1),
+            2 => order.sort_by_key(|n| (!on(card_info(*n).0), *n)),
             _ => {}
         }
         order
@@ -1789,7 +1790,7 @@ impl PanelState {
         }
         // A dragged card's drop: its new place among the cards shown now.
         if let Some(card) = id.strip_prefix("move_") {
-            if let Some(from) = crate::menu_controls::MODS.iter().position(|m| m.0 == card) {
+            if let Some(from) = (0..card_count()).find(|n| card_info(*n).0 == card) {
                 let mut shown = self.grid_order(settings);
                 if let Some(at) = shown.iter().position(|n| *n == from) {
                     shown.remove(at);
@@ -2373,15 +2374,29 @@ pub fn build(settings: &Settings, state: &PanelState) -> String {
     crate::menu_v2::page(settings, state)
 }
 
+/// How many cards the Mods grid has: the mods, then the screen effects.
+pub(crate) fn card_count() -> usize {
+    crate::menu_controls::MODS.len() + crate::menu_v2::EFFECT_CARDS.len()
+}
+
+/// A card by its place: its id, its name in lower case and its category (an index into `CATEGORIES`).
+pub(crate) fn card_info(n: usize) -> (&'static str, String, u8) {
+    match crate::menu_controls::MODS.get(n) {
+        Some(&(id, name, category)) => (id, name.to_owned(), category),
+        None => {
+            let (id, name) = crate::menu_v2::EFFECT_CARDS[n - crate::menu_controls::MODS.len()];
+            (id, name.to_lowercase(), 1)
+        }
+    }
+}
+
 /// The place of each card (by `MODS` index) in the Mods grid's Custom order: the saved order first, then
 /// any card it does not name, in the built-in order.
 pub(crate) fn custom_ranks(settings: &Settings) -> Vec<usize> {
-    let mods = &crate::menu_controls::MODS;
-    // The effects' cards come after the mods and cannot be moved: their places are after every mod's.
-    let mut rank = vec![usize::MAX; mods.len() + crate::menu_v2::EFFECT_CARDS.len()];
+    let mut rank = vec![usize::MAX; card_count()];
     let mut next = 0;
     for id in &settings.card_order {
-        if let Some(n) = mods.iter().position(|m| m.0 == id) {
+        if let Some(n) = (0..card_count()).find(|n| card_info(*n).0 == id) {
             if rank[n] == usize::MAX {
                 rank[n] = next;
                 next += 1;
@@ -2398,16 +2413,15 @@ pub(crate) fn custom_ranks(settings: &Settings) -> Vec<usize> {
 /// Rearranges the Custom order so the cards in `shown` (indices into `MODS`) take their places in that
 /// sequence, in the places the shown cards already hold; cards that were filtered out stay where they are.
 fn place_in_custom_order(settings: &mut Settings, shown: &[usize]) {
-    let mods = &crate::menu_controls::MODS;
     let rank = custom_ranks(settings);
-    let mut full: Vec<usize> = (0..mods.len()).collect();
+    let mut full: Vec<usize> = (0..card_count()).collect();
     full.sort_by_key(|n| rank[*n]);
     let slots: Vec<usize> = full.iter().enumerate().filter(|(_, n)| shown.contains(n)).map(|(at, _)| at).collect();
     for (slot, card) in slots.into_iter().zip(shown) {
         full[slot] = *card;
     }
-    let ids: Vec<String> = full.iter().map(|n| mods[*n].0.to_owned()).collect();
-    let builtin: Vec<String> = mods.iter().map(|m| m.0.to_owned()).collect();
+    let ids: Vec<String> = full.iter().map(|n| card_info(*n).0.to_owned()).collect();
+    let builtin: Vec<String> = (0..card_count()).map(|n| card_info(n).0.to_owned()).collect();
     settings.card_order = if ids == builtin { Vec::new() } else { ids };
 }
 
@@ -3159,13 +3173,13 @@ mod tests {
     fn the_mods_grid_searches_filters_sorts_and_keeps_favorites() {
         let mut settings = Settings::default();
         let mut state = PanelState::default();
-        let all = crate::menu_controls::MODS.len();
+        let all = card_count();
         assert_eq!(state.grid_order(&settings).len(), all);
         // Search: words match the card's name, every word must.
         state.field(&mut settings, "module_search", "chunk", true);
         let found = state.grid_order(&settings);
         assert!(!found.is_empty() && found.len() < all);
-        assert!(found.iter().all(|n| crate::menu_controls::MODS[*n].1.contains("chunk") || crate::menu_controls::MODS[*n].0.contains("chunk")));
+        assert!(found.iter().all(|n| card_info(*n).1.contains("chunk") || card_info(*n).0.contains("chunk")));
         state.field(&mut settings, "module_search", "zzzz", true);
         assert!(state.grid_order(&settings).is_empty());
         state.field(&mut settings, "module_search", "", true);
@@ -3179,7 +3193,7 @@ mod tests {
         assert!(settings.favorites.is_empty() && state.grid_order(&settings).is_empty());
         // The chips by category, and On.
         state.event(&mut settings, "flt_2", 1.0);
-        assert!(state.grid_order(&settings).iter().all(|n| crate::menu_controls::MODS[*n].2 == 0));
+        assert!(state.grid_order(&settings).iter().all(|n| card_info(*n).2 == 0));
         state.event(&mut settings, "flt_1", 1.0);
         let on = state.grid_order(&settings);
         assert_eq!(on.len(), state.grid_enabled(&settings));
@@ -3187,7 +3201,7 @@ mod tests {
         state.event(&mut settings, "flt_0", 1.0);
         state.event(&mut settings, "sort_1", 1.0);
         assert_eq!(state.grid_sort(), 1);
-        let names: Vec<&str> = state.grid_order(&settings).iter().map(|n| crate::menu_controls::MODS[*n].1).collect();
+        let names: Vec<String> = state.grid_order(&settings).iter().map(|n| card_info(*n).1).collect();
         assert!(names.windows(2).all(|w| w[0] <= w[1]));
     }
 
@@ -3195,7 +3209,7 @@ mod tests {
     fn a_hidden_card_leaves_the_grid_shows_under_the_hidden_chip_and_returns_when_unhidden() {
         let mut settings = Settings::default();
         let mut state = PanelState::default();
-        let all = crate::menu_controls::MODS.len();
+        let all = card_count();
         let (id, ..) = crate::menu_controls::MODS[3];
         assert!(state.event(&mut settings, &format!("hide_{id}"), 1.0).save);
         assert_eq!(settings.hidden_mods, vec![id.to_owned()]);
@@ -3214,7 +3228,7 @@ mod tests {
     fn dropping_a_card_stores_a_custom_order_that_the_grid_follows_and_back_to_built_in_clears_it() {
         let mut settings = Settings::default();
         let mut state = PanelState::default();
-        let all = crate::menu_controls::MODS.len();
+        let all = card_count();
         let first = crate::menu_controls::MODS[0].0;
         let before: Vec<usize> = state.grid_order(&settings);
         assert_eq!(before, (0..all).collect::<Vec<_>>());
