@@ -303,7 +303,8 @@ fn put_key(w: &mut Writer, key: &str) {
     let letter = key.strip_prefix("Key").filter(|k| k.len() == 1 && k.as_bytes()[0].is_ascii_uppercase());
     let digit = key.strip_prefix("Digit").filter(|k| k.len() == 1 && k.as_bytes()[0].is_ascii_digit());
     let function = key.strip_prefix('F').and_then(|k| k.parse::<u32>().ok()).filter(|n| (1..=24).contains(n) && key.len() <= 3);
-    if key.is_empty() {
+    // A combo is not carried by a code: it is the person's own.
+    if key.is_empty() || key.contains('+') {
         w.put(0, 3);
     } else if let Some(k) = letter {
         w.put(1, 3);

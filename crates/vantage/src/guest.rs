@@ -2690,6 +2690,16 @@ impl State {
                 held.push(key.clone());
             }
         }
+        // Combos bound to options need the modifier keys read, while binding or when one is bound.
+        if capturing || !self.settings.combos().is_empty() {
+            for (_, keys) in crate::config::MODIFIERS {
+                for key in keys {
+                    if !held.iter().any(|k| k == key) {
+                        held.push(key.to_owned());
+                    }
+                }
+            }
+        }
         // WAILA's Show details key, read while held.
         let details_key = if self.settings.is_on(Element::Waila) && self.settings.waila_details == 1 { self.settings.key("waila_details").to_owned() } else { String::new() };
         if !details_key.is_empty() && !held.iter().any(|k| *k == details_key) {
@@ -2700,7 +2710,7 @@ impl State {
             bound = crate::gui::text_keys();
             held = vec!["ShiftLeft".to_owned(), "ShiftRight".to_owned()];
         }
-        let controls = match input::read_selected_controls(&input::Selection {
+        let mut controls = match input::read_selected_controls(&input::Selection {
             keys_pressed: if capturing { None } else { Some(bound) },
             keys_held: Some(held),
             events: true,
@@ -2713,6 +2723,13 @@ impl State {
                 return;
             }
         };
+        // A key pressed with modifiers that a combo is bound to is read as that combo.
+        if !capturing {
+            let combos = self.settings.combos();
+            if !combos.is_empty() {
+                crate::config::read_combos(&mut controls.keys_pressed, &controls.keys_held, &combos);
+            }
+        }
         // Every time the menu opens, its pages start at the top (before the menu is built below).
         if controls.panel_open && !self.panel_open_seen {
             self.panel.reset_scroll();
@@ -2996,7 +3013,7 @@ impl State {
             effect = effect.merge(self.panel.picker_frame(self.panel.pointer, left_down, left_held || card_held));
             effect = effect.merge(self.panel.typing(&mut self.settings, &controls.keys_pressed));
         }
-        effect = effect.merge(self.panel.capture(&mut self.settings, &controls.keys_pressed));
+        effect = effect.merge(self.panel.capture_with(&mut self.settings, &controls.keys_pressed, &controls.keys_held));
         effect = effect.merge(self.panel.tick(controls.seconds));
         if controls.panel_open {
             effect = effect.merge(self.panel.sync_waypoints(&self.settings, &self.world_id, self.dimension, [self.feet[0], self.feet[1] - 1, self.feet[2]], self.have_world));

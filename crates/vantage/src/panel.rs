@@ -7,7 +7,7 @@ const HIDDEN_CHIP: usize = 6;
 
 use crate::config::{
     ARMOR_SIDE, ARMOR_TEXT, CpsMode, Corner, Element, Grid, KEY_SLOTS, MAX_ARMOR_GAP, MAX_SCALE, MAX_BORDER, MAX_SPEED_DECIMALS, MAX_STRETCH, MAX_WIDTH, MIN_BORDER, MIN_SCALE, MIN_STRETCH, MIN_WIDTH,
-    COLOR_CHOICES, COUNTER_ITEMS, COUNTER_ITEM_NAMES, CUSTOM_ROW, LATER_TOGGLES, MORE_TOGGLES, SPEED_DECIMALS, SPEED_UNITS, Settings, TIME_FORMATS, TOGGLES, color_rgb, custom_color, key_slot_id, key_slot_position, pick, valid_key,
+    COLOR_CHOICES, COUNTER_ITEMS, COUNTER_ITEM_NAMES, CUSTOM_ROW, LATER_TOGGLES, MORE_TOGGLES, SPEED_DECIMALS, SPEED_UNITS, Settings, TIME_FORMATS, TOGGLES, color_rgb, custom_color, combo_of, is_modifier_key, key_slot_id, key_slot_position, pick, valid_key,
 };
 use crate::menu::{self, Value};
 use crate::menu_controls::{CONTROLS, DD_PAD, DD_ROW, DD_ROWS, DD_W, DROPDOWNS, HEIGHT, Kind, MAX_SCROLL, SHIFTS, VIEW_LEFT, VIEW_TOP, VIEW_W, WIDTH};
@@ -278,6 +278,8 @@ impl std::ops::IndexMut<usize> for Scroll {
 
 #[derive(Default)]
 pub struct PanelState {
+    /// A modifier pressed while a key is being bound, which binds by itself if no key follows it.
+    pending_modifier: Option<String>,
     capturing: Option<Bind>,
     done: Option<(&'static str, f32)>,
     notice: Option<String>,
@@ -1950,19 +1952,28 @@ impl PanelState {
     /// unbinds the key.
     #[inline(never)]
     pub fn capture(&mut self, settings: &mut Settings, pressed: &[String]) -> Effect {
-        let effect = self.capture_keys(settings, pressed);
+        self.capture_with(settings, pressed, &[])
+    }
+
+    /// `capture`, told which keys are held, so that modifiers and a key make a combo.
+    #[inline(never)]
+    pub fn capture_with(&mut self, settings: &mut Settings, pressed: &[String], held: &[String]) -> Effect {
+        let effect = self.capture_keys(settings, pressed, held);
         self.cap.set(self.capturing.is_some());
         effect
     }
 
-    fn capture_keys(&mut self, settings: &mut Settings, pressed: &[String]) -> Effect {
+    fn capture_keys(&mut self, settings: &mut Settings, pressed: &[String], held: &[String]) -> Effect {
         let Some(bind) = self.capturing else {
             return Effect::default();
         };
+        // Only an option's key can be a combo, and not one that is read while held.
+        let combos = matches!(bind, Bind::Option(i) if key_slot_id(i) != Some("waila_details"));
         for key in pressed {
             // Escape, Backspace and Delete unbind it (the page's capture flag keeps Escape from closing the menu).
             if matches!(key.as_str(), "Escape" | "Backspace" | "Delete") {
                 self.capturing = None;
+                self.pending_modifier = None;
                 bind.assign(settings, "");
                 return Effect { save: true, republish: true, rebind: true };
             }
@@ -1970,8 +1981,24 @@ impl PanelState {
             if key.starts_with("Mouse") {
                 continue;
             }
+            if combos && is_modifier_key(key) {
+                // A modifier waits: a key may follow, or it is let go and binds on its own.
+                self.pending_modifier = Some(key.clone());
+                continue;
+            }
             if valid_key(key) {
-                bind.assign(settings, key);
+                let bound = if combos { combo_of(held, key) } else { key.clone() };
+                self.pending_modifier = None;
+                bind.assign(settings, &bound);
+                self.capturing = None;
+                return Effect { save: true, republish: true, rebind: true };
+            }
+        }
+        // Modifiers pressed and all let go with no key between: the last one is the binding.
+        if let Some(modifier) = self.pending_modifier.clone() {
+            if !held.iter().any(|k| is_modifier_key(k)) {
+                self.pending_modifier = None;
+                bind.assign(settings, &modifier);
                 self.capturing = None;
                 return Effect { save: true, republish: true, rebind: true };
             }
@@ -2966,6 +2993,33 @@ mod tests {
         settings.zoom.set_key(ZoomKey::StepIn, "KeyJ");
         state.event(&mut settings, "zoom_step_in_reset", 1.0);
         assert_eq!(settings.zoom.keys.step_in, Settings::default().zoom.keys.step_in);
+    }
+
+    #[test]
+    fn modifiers_and_a_key_make_a_combo_and_a_modifier_alone_binds_when_let_go() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        let held = |keys: &[&str]| keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>();
+        // Ctrl and Shift are down, then G goes down: Ctrl+Shift+G.
+        state.event(&mut settings, "key_hud_fps", 1.0);
+        assert_eq!(state.capture_with(&mut settings, &held(&["ControlLeft"]), &held(&["ControlLeft"])), Effect::default(), "a modifier waits");
+        state.capture_with(&mut settings, &held(&["ShiftRight"]), &held(&["ControlLeft", "ShiftRight"]));
+        assert_eq!(settings.key("hud_fps"), "");
+        assert!(state.capture_with(&mut settings, &held(&["KeyG"]), &held(&["ControlLeft", "ShiftRight", "KeyG"])).rebind);
+        assert_eq!(settings.key("hud_fps"), "Ctrl+Shift+KeyG");
+        assert_eq!(settings.reserved_keys(), vec!["KeyG".to_owned()], "the key is reserved, not the modifiers");
+        settings.sanitize();
+        assert_eq!(settings.key("hud_fps"), "Ctrl+Shift+KeyG", "a combo survives repair");
+        // A modifier alone binds once it is let go.
+        state.event(&mut settings, "key_hud_fps", 1.0);
+        state.capture_with(&mut settings, &held(&["AltLeft"]), &held(&["AltLeft"]));
+        assert_eq!(settings.key("hud_fps"), "Ctrl+Shift+KeyG");
+        assert!(state.capture_with(&mut settings, &[], &[]).rebind);
+        assert_eq!(settings.key("hud_fps"), "AltLeft");
+        // The menu and zoom keys stay single keys.
+        state.event(&mut settings, "zoom_key", 1.0);
+        state.capture_with(&mut settings, &held(&["KeyZ"]), &held(&["ControlLeft", "KeyZ"]));
+        assert_eq!(settings.zoom.keys.zoom, "KeyZ");
     }
 
     #[test]

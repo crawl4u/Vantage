@@ -2491,7 +2491,7 @@ impl Settings {
         }
         let menu = self.menu_key.clone();
         self.keys.retain(|id, key| {
-            key_slot_position(id.as_str()).is_some() && valid_key(key.as_str()) && key.as_str() != menu && key.as_str() != "F10"
+            key_slot_position(id.as_str()).is_some() && valid_bind(key.as_str()) && key.as_str() != menu && key.as_str() != "F10"
         });
         // One key, one job: the zoom gives up any key the menu or an option already uses.
         self.crosshair.sanitize();
@@ -2613,10 +2613,16 @@ impl Settings {
     pub fn bound_keys(&self) -> Vec<String> {
         // The Freelook and Cycle perspective keys belong to the game's own actions (written to its Controls), so
         // the mod must not reserve them.
-        let mut keys: Vec<String> = self.keys.iter().filter(|(id, k)| !k.is_empty() && !matches!(id.as_str(), "persp_free" | "persp_cycle")).map(|(_, k)| k.clone()).collect();
+        // A combo reserves its key: the modifiers are read from the keys held.
+        let mut keys: Vec<String> = self.keys.iter().filter(|(id, k)| !k.is_empty() && !matches!(id.as_str(), "persp_free" | "persp_cycle")).map(|(_, k)| bind_base(k).to_owned()).collect();
         keys.sort();
         keys.dedup();
         keys
+    }
+
+    /// The combos (modifiers and a key) bound to options.
+    pub fn combos(&self) -> Vec<&str> {
+        self.keys.values().map(String::as_str).filter(|k| k.contains('+')).collect()
     }
 
     /// Every key the game must not act on, and the mod reads: the option keys and the zoom's.
@@ -2640,9 +2646,87 @@ pub fn valid_key(key: &str) -> bool {
     !key.is_empty() && key.len() <= 32 && key.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+/// The modifier keys a combo can hold, in the order a combo names them, each with its physical keys.
+pub const MODIFIERS: [(&str, [&str; 2]); 3] = [("Ctrl", ["ControlLeft", "ControlRight"]), ("Alt", ["AltLeft", "AltRight"]), ("Shift", ["ShiftLeft", "ShiftRight"])];
+
+/// Whether `key` is a physical modifier key.
+#[must_use]
+pub fn is_modifier_key(key: &str) -> bool {
+    MODIFIERS.iter().any(|(_, keys)| keys.contains(&key))
+}
+
+/// The combo for `key` pressed while the keys of `held` are down: the held modifiers in order, then the key.
+/// A key held with no modifier is just the key.
+#[must_use]
+pub fn combo_of(held: &[String], key: &str) -> String {
+    let mut out = String::new();
+    for (name, keys) in MODIFIERS {
+        if held.iter().any(|k| keys.contains(&k.as_str())) {
+            out.push_str(name);
+            out.push('+');
+        }
+    }
+    out.push_str(key);
+    out
+}
+
+/// Reads each pressed key as the combo it makes with the held modifiers, when `combos` has that combo.
+pub fn read_combos(pressed: &mut [String], held: &[String], combos: &[&str]) {
+    for key in pressed {
+        let combo = combo_of(held, key);
+        if combo != *key && combos.contains(&combo.as_str()) {
+            *key = combo;
+        }
+    }
+}
+
+/// The key of a binding: the part after its modifiers.
+#[must_use]
+pub fn bind_base(bind: &str) -> &str {
+    bind.rsplit('+').next().unwrap_or(bind)
+}
+
+/// Whether `bind` is a key, or modifiers in order and then a key.
+#[must_use]
+pub fn valid_bind(bind: &str) -> bool {
+    let Some((names, key)) = bind.rsplit_once('+') else { return valid_key(bind) };
+    // Each modifier named once, in the order of `MODIFIERS`.
+    let mut next = 0;
+    for part in names.split('+') {
+        let Some(at) = MODIFIERS[next..].iter().position(|(name, _)| *name == part) else { return false };
+        next += at + 1;
+    }
+    valid_key(key) && !is_modifier_key(key)
+}
+
+/// A binding as the menu shows it: its parts apart.
+#[must_use]
+pub fn bind_text(bind: &str) -> String {
+    bind.replace('+', " + ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn combos_are_named_in_order_and_checked() {
+        let held = |keys: &[&str]| keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>();
+        assert_eq!(combo_of(&held(&["ShiftLeft", "ControlRight", "KeyG"]), "KeyG"), "Ctrl+Shift+KeyG");
+        assert_eq!(combo_of(&held(&["KeyG"]), "KeyG"), "KeyG");
+        for good in ["KeyG", "Ctrl+KeyG", "Ctrl+Alt+Shift+F5", "Alt+Digit1"] {
+            assert!(valid_bind(good), "{good}");
+        }
+        for bad in ["", "Ctrl+", "Shift+Ctrl+KeyG", "Ctrl+Ctrl+KeyG", "Ctrl+ShiftLeft", "Fn+KeyG", "Ctrl+Key G", "+KeyG"] {
+            assert!(!valid_bind(bad), "{bad}");
+        }
+        assert_eq!(bind_base("Ctrl+Shift+KeyG"), "KeyG");
+        // Ctrl+G is read as the combo only where it is bound; other keys and other modifiers stay as they were.
+        let mut pressed = held(&["KeyG", "KeyH", "Space"]);
+        read_combos(&mut pressed, &held(&["ControlLeft"]), &["Ctrl+KeyG", "Alt+KeyH"]);
+        assert_eq!(pressed, held(&["Ctrl+KeyG", "KeyH", "Space"]));
+        assert_eq!(bind_text("Ctrl+KeyG"), "Ctrl + KeyG");
+    }
 
     #[test]
     fn defaults_and_repairs() {

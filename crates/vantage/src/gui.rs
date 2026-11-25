@@ -1686,13 +1686,15 @@ impl GuiMenu {
                 control_left = pill.x;
             }
             Kind::Keybind { key } => {
-                let pill = Rect::new(right - px(90.0), mid - px(12.0), px(90.0), px(24.0));
+                let shown = crate::config::bind_text(key);
+                let width = (shown.chars().count() as f32 * px(text::SMALL.size) * 0.6 + px(24.0)).max(px(90.0));
+                let pill = Rect::new(right - width, mid - px(12.0), width, px(24.0));
                 let n = self.acts.len();
                 self.acts.push(Act::Press(opt.id.to_owned()));
                 let hit = Hit::Act(n);
                 let waiting = self.binding == Some(opt.id);
                 d.rect(pill, if waiting { p.accent } else { d.hot(hit, p.field, p.dim) }, Radii::all(px(RADII.xs)));
-                d.line(pill, if waiting { "Press a key..." } else { key }, px(text::SMALL.size), if waiting { p.on_accent } else { p.text }, Align::Centre);
+                d.line(pill, if waiting { "Press a key..." } else { shown.as_str() }, px(text::SMALL.size), if waiting { p.on_accent } else { p.text }, Align::Centre);
                 d.region(hit, pill);
                 control_left = pill.x;
             }
