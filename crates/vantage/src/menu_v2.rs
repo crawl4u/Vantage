@@ -318,17 +318,17 @@ pub fn grid<'a>(settings: &'a Settings, panel_state: &'a PanelState) -> (Vec<Car
 /// Whether the Mods page is drawn by the Vantage GUI toolkit (`gui.rs`) rather than as a JSON document.
 pub const GUI_MENU: bool = true;
 
-/// Whether `tab` is drawn by the toolkit right now: the Mods page, and the settings pages that have no text
-/// fields, while no colour picker is open (those two still use the JSON menu).
+/// Whether `tab` is drawn by the toolkit right now: every page, with the colour picker and the lists open too. Only the
+/// classic menu (`new_menu` off) still uses the JSON documents.
 #[must_use]
-pub fn uses_scene(settings: &Settings, state: &PanelState, tab: usize) -> bool {
+pub fn uses_scene(settings: &Settings, _state: &PanelState, tab: usize) -> bool {
     if !GUI_MENU || !settings.new_menu {
         return false;
     }
     if tab == MODS_PAGE {
         return true;
     }
-    CONVERTED.contains(&tab) || ((tab == WAYPOINTS_PAGE || tab == CREDITS_PAGE) && state.picker_view().is_none())
+    CONVERTED.contains(&tab) || tab == WAYPOINTS_PAGE || tab == CREDITS_PAGE
 }
 
 /// The panel the HUD editor's chrome draws in while elements are moved: the same scene node as the pages, with the
@@ -565,7 +565,9 @@ fn waypoints_view<'a, R>(settings: &'a Settings, state: &'a PanelState, f: &mut 
         V::Choice(selected, names) => Some(options::Popup { title: "Colour", options: names, selected: selected.min(names.len().saturating_sub(1)) }),
         _ => None,
     });
-    f(&PageView { title: "Waypoints", groups: &shown, popup: open.as_ref(), picker: None, element: "", has_text: true })
+    // A waypoint's colour picker is drawn in the page too.
+    let picker = state.picker_view().map(|(title, hsv, opacity, hex)| picker_data(settings, title, hsv, opacity, hex, u32::from_str_radix(hex, 16).unwrap_or(0)));
+    f(&PageView { title: "Waypoints", groups: &shown, popup: open.as_ref(), picker: picker.as_ref(), element: "", has_text: true })
 }
 
 /// The Waypoints page as a JSON document.
@@ -1261,6 +1263,15 @@ mod tests {
         // An element's own options come first in a section of their own.
         let coords = with_page(&settings, &{ let mut st = PanelState::default(); st.event(&mut settings.clone(), "opt_3", 1.0); st.event(&mut settings.clone(), "tab_2", 1.0); st }, 2, &mut |v| v.groups.first().map(|g| g.title.to_owned()));
         assert_eq!(coords.as_deref(), Some("Options"));
+    }
+
+    #[test]
+    fn every_page_is_drawn_by_the_toolkit_even_with_a_picker_open() {
+        let settings = Settings::default();
+        let state = PanelState::default();
+        for tab in 0..TABS.len() {
+            assert!(uses_scene(&settings, &state, tab), "{} still uses the JSON menu", TABS[tab]);
+        }
     }
 
     #[test]
