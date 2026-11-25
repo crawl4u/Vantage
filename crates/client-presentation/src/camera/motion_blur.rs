@@ -1,7 +1,7 @@
 //! Publishes camera-only exposure alongside the resolved camera pose.
 
 use bevy::{prelude::*, render::render_resource::TextureUsages};
-use render_scene::{CameraMotionBlur, CameraMotionBlurLate};
+use render_scene::CameraMotionBlur;
 use semantic_input::PerspectiveMode;
 
 use super::{CameraRig, CameraSettingsAuthority, FlyCamera, ServerCameraView};
@@ -46,7 +46,7 @@ pub fn apply_camera_motion_blur(
         history.previous = None;
         for (entity, _, blur) in &mut cameras {
             if blur.is_some() {
-                commands.entity(entity).remove::<(CameraMotionBlur, CameraMotionBlurLate)>();
+                commands.entity(entity).remove::<CameraMotionBlur>();
             }
         }
         return;
@@ -58,8 +58,6 @@ pub fn apply_camera_motion_blur(
         rig: settings.rig(),
         death_rotation: settings.death_rotation(),
     };
-    // A mod's blur covers the hand too; the video setting's keeps its place before it.
-    let late = asked.is_some();
     let reanchored = history.previous != Some(anchor);
     if reanchored {
         history.epoch = history.epoch.wrapping_add(1);
@@ -89,11 +87,6 @@ pub fn apply_camera_motion_blur(
             }
         } else {
             commands.entity(entity).insert(desired);
-        }
-        if late {
-            commands.entity(entity).insert(CameraMotionBlurLate);
-        } else {
-            commands.entity(entity).remove::<CameraMotionBlurLate>();
         }
     }
 }

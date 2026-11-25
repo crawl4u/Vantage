@@ -47,7 +47,7 @@ impl Plugin for CameraMotionBlurPlugin {
         });
         crate::pipeline_warmup::register::<pipeline::BlurPipeline>(app);
         app.sub_app_mut(RenderApp)
-            .add_systems(ExtractSchedule, (extract_settings, extract_late))
+            .add_systems(ExtractSchedule, extract_settings)
             .add_systems(RenderStartup, pipeline::init)
             .add_systems(
                 Render,
@@ -90,25 +90,6 @@ pub(crate) fn applies(world: &World, entity: Entity) -> bool {
                 crate::scene_sampling::view_depth(depth).id(),
             )
             .is_some()
-}
-
-/// Mirrors the marker that moves the exposure after the hands.
-fn extract_late(
-    mut commands: Commands,
-    cameras: Extract<Query<(RenderEntity, Has<render_scene::CameraMotionBlurLate>), With<Camera3d>>>,
-    current: Query<Has<render_scene::CameraMotionBlurLate>>,
-) {
-    for (entity, wanted) in &cameras {
-        match (current.get(entity).unwrap_or(false), wanted) {
-            (false, true) => {
-                commands.entity(entity).insert(render_scene::CameraMotionBlurLate);
-            }
-            (true, false) => {
-                commands.entity(entity).remove::<render_scene::CameraMotionBlurLate>();
-            }
-            _ => {}
-        }
-    }
 }
 
 type MainCameras<'w, 's> =
