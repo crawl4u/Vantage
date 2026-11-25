@@ -1803,12 +1803,12 @@ impl PanelState {
             }
         }
         if let Some(card) = id.strip_prefix("hide_") {
-            if let Some(m) = crate::menu_controls::MODS.iter().find(|m| m.0 == card) {
-                match settings.hidden_mods.iter().position(|h| h == m.0) {
+            if let Some(m) = crate::menu_v2::card_id(card) {
+                match settings.hidden_mods.iter().position(|h| h == m) {
                     Some(at) => {
                         settings.hidden_mods.remove(at);
                     }
-                    None => settings.hidden_mods.push(m.0.to_owned()),
+                    None => settings.hidden_mods.push(m.to_owned()),
                 }
                 // The Hidden chip has nothing left to show once the last card is back.
                 if self.filter == 6 && settings.hidden_mods.is_empty() {
@@ -1818,12 +1818,12 @@ impl PanelState {
             }
         }
         if let Some(card) = id.strip_prefix("fav_") {
-            if let Some(m) = crate::menu_controls::MODS.iter().find(|m| m.0 == card) {
-                match settings.favorites.iter().position(|f| f == m.0) {
+            if let Some(m) = crate::menu_v2::card_id(card) {
+                match settings.favorites.iter().position(|f| f == m) {
                     Some(at) => {
                         settings.favorites.remove(at);
                     }
-                    None => settings.favorites.push(m.0.to_owned()),
+                    None => settings.favorites.push(m.to_owned()),
                 }
                 return Effect { save: true, republish: true, ..Effect::default() };
             }
@@ -2377,7 +2377,8 @@ pub fn build(settings: &Settings, state: &PanelState) -> String {
 /// any card it does not name, in the built-in order.
 pub(crate) fn custom_ranks(settings: &Settings) -> Vec<usize> {
     let mods = &crate::menu_controls::MODS;
-    let mut rank = vec![usize::MAX; mods.len()];
+    // The effects' cards come after the mods and cannot be moved: their places are after every mod's.
+    let mut rank = vec![usize::MAX; mods.len() + crate::menu_v2::EFFECT_CARDS.len()];
     let mut next = 0;
     for id in &settings.card_order {
         if let Some(n) = mods.iter().position(|m| m.0 == id) {

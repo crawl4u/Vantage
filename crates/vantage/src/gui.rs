@@ -968,7 +968,17 @@ impl GuiMenu {
         // A press that became a drag is not a click.
         if let Some(up) = click.filter(|_| !self.dragged) {
             let routed = self.route(up);
-            actions.extend(routed.unwrap_or_else(|| mods_click(up, &cards, &order, &chips)));
+            let clicked = routed.unwrap_or_else(|| mods_click(up, &cards, &order, &chips));
+            for action in clicked {
+                match action {
+                    // An effect's card shows the Effects page, as a sidebar entry shows its page.
+                    Action::Event(id) if id == menu_v2::EFFECTS_OPEN => {
+                        self.virt = Some(menu_v2::EFFECTS);
+                        actions.push(Action::Event("tab_6".to_owned()));
+                    }
+                    other => actions.push(other),
+                }
+            }
         }
         if !input.held {
             self.dragged = false;
@@ -2776,7 +2786,7 @@ mod tests {
         let top_of = |hit: Hit| scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(hit)).map(|r| r.rect);
         let bell = top_of(Hit::Bell).expect("the player's bell");
         let mut last = 0.0f32;
-        for target in [0, 8, menu_v2::PROFILES, menu_v2::EFFECTS, menu_v2::THEMES] {
+        for target in [0, 8, menu_v2::PROFILES, menu_v2::THEMES] {
             let r = top_of(Hit::Nav(target)).unwrap_or_else(|| panic!("entry {target}"));
             last = last.max(r.bottom());
         }

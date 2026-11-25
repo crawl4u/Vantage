@@ -76,6 +76,17 @@ fn open_ids() -> &'static [String] {
 
 /// One card per mod, with its switch and favourite taken from `settings`.
 #[must_use]
+/// The screen effects, each a card of the Mods page beside the mods: its switch's id and its name. A card opens the Effects page.
+pub const EFFECT_CARDS: [(&str, &str); 3] = [("fx_fog_on", "Fog"), ("fx_tint_on", "Damage tint"), ("fx_blur_on", "Motion blur")];
+/// The open id of an effect's card, which the toolkit answers by showing the Effects page.
+pub const EFFECTS_OPEN: &str = "open_effects";
+
+/// The id of the card `id` names, a mod or an effect.
+#[must_use]
+pub fn card_id(id: &str) -> Option<&'static str> {
+    MODS.iter().map(|m| m.0).chain(EFFECT_CARDS.iter().map(|c| c.0)).find(|card| *card == id)
+}
+
 pub fn cards<'a>(settings: &'a Settings, state: &'a PanelState) -> Vec<Card<'a>> {
     let names = names();
     let icon_names = card_icons();
@@ -92,6 +103,16 @@ pub fn cards<'a>(settings: &'a Settings, state: &'a PanelState) -> Vec<Card<'a>>
             icon: icon_names.get(i).copied().unwrap_or(""),
             open: open.get(i).map_or("", String::as_str),
         })
+        .chain(EFFECT_CARDS.iter().map(|&(id, name)| Card {
+            id,
+            name,
+            category: CATEGORIES[1],
+            on: matches!(settings.effects.value(id), Some(Value::Toggle(true))),
+            favorite: settings.favorites.iter().any(|f| f == id),
+            hidden: settings.hidden_mods.iter().any(|h| h == id),
+            icon: "",
+            open: EFFECTS_OPEN,
+        }))
         .collect()
 }
 
@@ -140,7 +161,6 @@ pub fn gui_sidebar(tab: usize, virt: Option<usize>) -> Vec<(&'static str, Vec<Gu
                 entry(KEYBINDS, "Keybinds", Art::Keyboard.into()),
                 entry(SCREENSHOTS, "Screenshots", Glyph::Line("camera")),
                 entry(17, "Waypoints", Glyph::Line("map-pin")),
-                entry(EFFECTS, "Effects", Art::Lightning01.into()),
                 entry(26, "Sharing", Art::Cloud.into()),
             ],
         ),
@@ -1168,7 +1188,9 @@ mod tests {
         let settings = Settings::default();
         let state = PanelState::default();
         let cards = cards(&settings, &state);
-        assert_eq!(cards.len(), MODS.len());
+        // The mods, then a card for each screen effect.
+        assert_eq!(cards.len(), MODS.len() + EFFECT_CARDS.len());
+        assert!(cards[MODS.len()..].iter().zip(EFFECT_CARDS).all(|(card, (id, name))| card.id == id && card.name == name && card.open == EFFECTS_OPEN));
         for card in &cards {
             assert!(!card.name.is_empty(), "{} has no name", card.id);
             assert!(CATEGORIES.contains(&card.category));
