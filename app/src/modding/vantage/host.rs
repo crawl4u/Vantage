@@ -27,6 +27,9 @@ pub(super) struct GameplayOut {
     pub nametag_rules: Vec<client_presentation::NametagRule>,
     pub tints: Vec<client_presentation::TintRule>,
     pub presentation_changed: bool,
+    pub annotations: std::collections::BTreeMap<u64, client_presentation::Annotation>,
+    pub tooltip_lines: Vec<client_presentation::TooltipLine>,
+    pub chat_actions: Vec<client_presentation::ChatAction>,
     /// Visual rules for block faces, kept until the guest changes them.
     pub surface_rules: Vec<mod_api::terrain_surface::Rule>,
 }
@@ -661,6 +664,60 @@ impl presentation::Api for Frame<'_> {
                 },
             })
             .collect();
+        self.gp.presentation_changed = true;
+        Ok(())
+    }
+
+    fn set_annotations(&mut self, annotations: &[presentation::Annotation]) -> Result<(), String> {
+        let spans = |spans: &[presentation::TextSpan], position: presentation::AnnotationPosition| -> Result<Option<Arc<client_presentation::Spans>>, String> {
+            if spans.is_empty() {
+                return Ok(None);
+            }
+            let spans = client_presentation::Spans {
+                spans: spans.iter().map(|span| client_presentation::Span { text: span.text.as_str().into(), color: color(span.color) }).collect(),
+                position: match position {
+                    presentation::AnnotationPosition::Before => client_presentation::SpanPosition::Before,
+                    presentation::AnnotationPosition::After => client_presentation::SpanPosition::After,
+                    presentation::AnnotationPosition::Above => client_presentation::SpanPosition::Above,
+                    presentation::AnnotationPosition::Below => client_presentation::SpanPosition::Below,
+                },
+            };
+            spans.validate_for(true)?;
+            Ok(Some(Arc::new(spans)))
+        };
+        let mut rows = std::collections::BTreeMap::new();
+        for annotation in annotations {
+            if annotation.runtime_id == 0 {
+                return Err("annotations need nonzero runtime IDs".into());
+            }
+            let row = client_presentation::Annotation {
+                nametag: spans(&annotation.nametag, annotation.nametag_position)?,
+                roster: spans(&annotation.roster, annotation.roster_position)?,
+            };
+            if (row.nametag.is_some() || row.roster.is_some()) && rows.insert(annotation.runtime_id, row).is_some() {
+                return Err("annotations need distinct runtime IDs".into());
+            }
+        }
+        self.gp.annotations = rows;
+        self.gp.presentation_changed = true;
+        Ok(())
+    }
+
+    fn set_tooltip_lines(&mut self, lines: &[presentation::TooltipLine]) -> Result<(), String> {
+        let lines: Vec<_> = lines
+            .iter()
+            .map(|line| client_presentation::TooltipLine { identifier: line.identifier.clone(), metadata: line.metadata, text: line.text.clone(), color: color(line.color), uncapped: true })
+            .collect();
+        lines.iter().try_for_each(|line| line.validate_for(true))?;
+        self.gp.tooltip_lines = lines;
+        self.gp.presentation_changed = true;
+        Ok(())
+    }
+
+    fn set_chat_actions(&mut self, actions: &[presentation::ChatAction]) -> Result<(), String> {
+        let actions: Vec<_> = actions.iter().map(|action| client_presentation::ChatAction { text: action.text.clone(), action: action.action.clone() }).collect();
+        actions.iter().try_for_each(|action| action.validate_for(true))?;
+        self.gp.chat_actions = actions;
         self.gp.presentation_changed = true;
         Ok(())
     }

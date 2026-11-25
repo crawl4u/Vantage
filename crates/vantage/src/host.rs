@@ -727,6 +727,18 @@ pub mod presentation {
             let _ = tints;
             Err("not available in the native client yet".to_owned())
         }
+        fn set_annotations(&mut self, annotations: &[Annotation]) -> Result<(), String> {
+            let _ = annotations;
+            Err("not available in the native client yet".to_owned())
+        }
+        fn set_tooltip_lines(&mut self, lines: &[TooltipLine]) -> Result<(), String> {
+            let _ = lines;
+            Err("not available in the native client yet".to_owned())
+        }
+        fn set_chat_actions(&mut self, actions: &[ChatAction]) -> Result<(), String> {
+            let _ = actions;
+            Err("not available in the native client yet".to_owned())
+        }
     }
 
     pub fn set_nametag_style(style: Option<NametagStyle>) -> Result<(), String> {
@@ -748,6 +760,27 @@ pub mod presentation {
         { mod_api::handled_player_mod::cinnabar::extension::presentation::set_actor_tints(tints) }
         #[cfg(not(target_arch = "wasm32"))]
         { super::with(|host| Api::set_actor_tints(host, tints)) }
+    }
+
+    pub fn set_annotations(annotations: &[Annotation]) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { mod_api::handled_player_mod::cinnabar::extension::presentation::set_annotations(annotations) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::set_annotations(host, annotations)) }
+    }
+
+    pub fn set_tooltip_lines(lines: &[TooltipLine]) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { mod_api::handled_player_mod::cinnabar::extension::presentation::set_tooltip_lines(lines) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::set_tooltip_lines(host, lines)) }
+    }
+
+    pub fn set_chat_actions(actions: &[ChatAction]) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { mod_api::handled_player_mod::cinnabar::extension::presentation::set_chat_actions(actions) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::set_chat_actions(host, actions)) }
     }
 }
 

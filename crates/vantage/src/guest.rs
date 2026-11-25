@@ -24,6 +24,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// Terrain queries kept in flight; each one arrives as one region to lower and decode.
+/// Most coordinates from chat kept clickable at once.
+const CHAT_PLACES: usize = 16;
 const IN_FLIGHT: usize = 2;
 /// Fuel given to the light flood and the spot search in a frame with nothing else heavy.
 /// Slime chunks are computed a few per frame (about 5500 fuel each) and kept.
@@ -170,6 +172,12 @@ struct MonumentState {
 
 #[derive(Default)]
 struct State {
+    /// Coordinates seen in chat that can be clicked, newest last, and the chat read so far.
+    chat_places: Vec<crate::chat_coords::Found>,
+    chat_after: u64,
+    /// The clickable spans last handed to the host, so an unchanged list is not sent again.
+    chat_sent: Vec<String>,
+    chat_refused: bool,
     /// The screen effects' passes and what they follow.
     fx: crate::effects::Driver,
     /// When the effects were last stepped, in the mod's own seconds.
@@ -1018,6 +1026,7 @@ impl State {
         }
         self.sync_fullbright();
         self.sync_effects();
+        self.sync_chat_places();
         self.sync_hurt();
         self.sync_gameplay();
         self.sync_cursor();
@@ -1121,6 +1130,64 @@ impl State {
         let draw_calls = if heavy || !crate::hive_host::fuel_allows(crate::fuel::Stage::Drawings) { DRAW_CALLS_BUSY } else { DRAW_CALLS };
         self.sync_drawings(draw_calls);
         self.publish_hud();
+    }
+
+    /// Waypoints from chat: coordinates in received messages are made clickable spans, newest kept. A click arrives as
+    /// the `wpc_<n>` event of `take_chat_click`.
+    fn sync_chat_places(&mut self) {
+        let wanted = self.settings.gameplay.wp_chat && self.settings.gameplay.wp_on && !self.chat_refused;
+        if wanted {
+            for _ in 0..2 {
+                let Ok(batch) = crate::hive_host::counted(|| player_state::read_chat(self.chat_after, 4)) else { break };
+                let full = batch.len() >= 4;
+                for message in &batch {
+                    self.chat_after = self.chat_after.max(message.sequence);
+                    for found in crate::chat_coords::find(&message.text) {
+                        self.chat_places.retain(|old| old.text != found.text);
+                        self.chat_places.push(found);
+                    }
+                }
+                if !full {
+                    break;
+                }
+            }
+            if self.chat_places.len() > CHAT_PLACES {
+                let extra = self.chat_places.len() - CHAT_PLACES;
+                self.chat_places.drain(..extra);
+            }
+        }
+        let texts: Vec<String> = if wanted { self.chat_places.iter().map(|found| found.text.clone()).collect() } else { Vec::new() };
+        if texts == self.chat_sent {
+            return;
+        }
+        let actions: Vec<presentation::ChatAction> = texts.iter().enumerate().map(|(n, text)| presentation::ChatAction { text: text.clone(), action: format!("wpc_{n}") }).collect();
+        match presentation::set_chat_actions(&actions) {
+            Ok(()) => self.chat_sent = texts,
+            Err(error) => {
+                self.chat_refused = true;
+                let clean: String = error.chars().filter(|c| !c.is_control()).take(100).collect();
+                let _ = host_hud::local_message(&format!("Vantage: coordinates in chat cannot be clicked. ({clean})"));
+            }
+        }
+    }
+
+    /// A click on a coordinate span in chat: marks that place as a waypoint.
+    fn take_chat_click(&mut self, id: &str) -> Option<Effect> {
+        let n: usize = id.strip_prefix("wpc_")?.parse().ok()?;
+        // The span the host showed, by the list it was sent as, not by a list that has moved on since.
+        let text = self.chat_sent.get(n)?;
+        let found = self.chat_places.iter().find(|found| &found.text == text).cloned()?;
+        let message = if self.world_id.is_empty() {
+            "Vantage: join a world to mark a place".to_owned()
+        } else {
+            let color = self.settings.gameplay.wp_color;
+            match crate::waypoints::add_named(&mut self.settings.gameplay.waypoints, &self.world_id, self.dimension, found.pos, color, "Chat", true) {
+                Some(name) => format!("Vantage: {name} marked at {} {} {}", found.pos[0], found.pos[1], found.pos[2]),
+                None => format!("Vantage: {} waypoints is the most; remove one first", crate::waypoints::MAX_WAYPOINTS),
+            }
+        };
+        let _ = host_hud::local_message(&message);
+        Some(Effect { save: true, republish: true, ..Effect::default() })
     }
 
     /// The screen effects: their passes are registered when the first is switched on, and each frame the ones whose
@@ -2974,6 +3041,10 @@ impl State {
         }
         for event in &controls.events {
             if pick_up && event.id == "move_done" {
+                continue;
+            }
+            if let Some(clicked) = self.take_chat_click(&event.id) {
+                effect = effect.merge(clicked);
                 continue;
             }
             effect = effect.merge(self.panel.event(&mut self.settings, &event.id, event.value));
@@ -5635,5 +5706,40 @@ mod editor_history_tests {
         state.settings.style_mut(Element::Armor).enabled = true;
         state.pick(Element::Armor);
         assert_eq!(state.picked(), [Element::Armor.index()]);
+    }
+}
+
+#[cfg(test)]
+mod chat_place_tests {
+    use super::*;
+    use crate::chat_coords::Found;
+
+    fn state() -> State {
+        let mut state = State::default();
+        state.world_id = "world".to_owned();
+        state.chat_places = vec![Found { text: "1 2 3".into(), pos: [1, 2, 3] }, Found { text: "40 50 60".into(), pos: [40, 50, 60] }];
+        state.chat_sent = vec!["1 2 3".into(), "40 50 60".into()];
+        state
+    }
+
+    #[test]
+    fn a_click_on_a_coordinate_in_chat_marks_that_place_as_a_waypoint() {
+        let mut state = state();
+        let effect = state.take_chat_click("wpc_1").expect("a click on a span");
+        assert!(effect.save);
+        let marked = &state.settings.gameplay.waypoints;
+        assert_eq!(marked.len(), 1);
+        assert_eq!((marked[0].pos, marked[0].name.as_str(), marked[0].world.as_str()), ([40, 50, 60], "Chat 1", "world"));
+        state.take_chat_click("wpc_0");
+        assert_eq!(state.settings.gameplay.waypoints[1].name, "Chat 2", "each is numbered");
+    }
+
+    #[test]
+    fn a_click_that_names_no_span_or_comes_before_a_world_marks_nothing() {
+        let mut state = state();
+        assert!(state.take_chat_click("wpc_9").is_none() && state.take_chat_click("wpc_x").is_none() && state.take_chat_click("other").is_none());
+        state.world_id.clear();
+        state.take_chat_click("wpc_0");
+        assert!(state.settings.gameplay.waypoints.is_empty());
     }
 }

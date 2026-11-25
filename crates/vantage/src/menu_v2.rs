@@ -472,6 +472,7 @@ fn waypoints_view<'a, R>(settings: &'a Settings, state: &'a PanelState, f: &mut 
     editor.push(button("wp_undo", "Undo", or(&wp.undo_label, "Nothing to undo")));
     let confirm = Opt { id: "gp_wp_confirm", label: "Confirm waypoint deletion", help: None, kind: options::Kind::Toggle { on: matches!(value("gp_wp_confirm"), V::Toggle(true)) }, changed: false };
     editor.push(confirm);
+    editor.push(Opt { id: "gp_wp_chat", label: "Add from chat", help: Some("Makes coordinates in a chat message clickable: a click marks them as a waypoint."), kind: options::Kind::Toggle { on: matches!(value("gp_wp_chat"), V::Toggle(true)) }, changed: false });
     let groups = [
         Group { title: "View", collapsed: false, options: &view },
         Group { title: "Your waypoints", collapsed: false, options: &list },

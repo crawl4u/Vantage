@@ -16,7 +16,7 @@ pub enum Kind {
 
 pub const TABS: [&str; 27] = ["Elements", "Layout", "Style", "Chunk borders", "Zoom", "Crosshair", "General", "Config", "Credits", "Hitboxes", "Hit color", "Time changer", "Weather changer", "Nametags", "Hurt camera", "Damage indicator", "Menu blur", "Waypoints", "Waypoint settings", "CPS limiter", "Block outline", "Markers", "Text hotkey", "Hive", "Perspective", "Glass", "Sharing"];
 
-pub const CONTROLS: [(Kind, &str, &str); 927] = [
+pub const CONTROLS: [(Kind, &str, &str); 928] = [
     (Kind::Button, "tab_0", "Elements"),
     (Kind::Button, "tab_1", "Layout"),
     (Kind::Button, "tab_2", "Style"),
@@ -792,6 +792,7 @@ pub const CONTROLS: [(Kind, &str, &str); 927] = [
     (Kind::Button, "wp_error", "Status"),
     (Kind::Toggle, "gp_wp_confirm", "Confirm waypoint deletion"),
     (Kind::Toggle, "gp_wp_death", "Death waypoints"),
+    (Kind::Toggle, "gp_wp_chat", "Add from chat"),
     (Kind::Text, "gp_wp_quick", "Quick name"),
     (Kind::Choice, "gp_wp_color", "New color"),
     (Kind::Toggle, "gp_wp_world", "Show in the world"),

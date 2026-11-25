@@ -170,6 +170,7 @@ impl Settings {
                 "wp_compass" => self.gameplay.wp_compass = defaults.gameplay.wp_compass.clone(),
                 "wp_confirm" => self.gameplay.wp_confirm = defaults.gameplay.wp_confirm.clone(),
                 "wp_death" => self.gameplay.wp_death = defaults.gameplay.wp_death.clone(),
+                "wp_chat" => self.gameplay.wp_chat = defaults.gameplay.wp_chat.clone(),
                 "wp_distance" => self.gameplay.wp_distance = defaults.gameplay.wp_distance.clone(),
                 "wp_hidden" => self.gameplay.wp_hidden = defaults.gameplay.wp_hidden.clone(),
                 "wp_highlight" => self.gameplay.wp_highlight = defaults.gameplay.wp_highlight.clone(),

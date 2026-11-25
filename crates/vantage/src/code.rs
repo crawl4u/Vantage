@@ -1408,6 +1408,7 @@ fn put_gameplay(w: &mut Writer, g: &crate::gameplay::GameplaySettings) {
         wp_color,
         wp_confirm,
         wp_death,
+        wp_chat: _,
         wp_quick_name,
         wp_beams,
         wp_borders,

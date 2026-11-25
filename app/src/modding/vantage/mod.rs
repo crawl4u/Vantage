@@ -393,12 +393,17 @@ pub(super) fn update(
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        let merged = Arc::new(Presentation {
+        let own = ui::mod_presentation::ModPresentation {
             nametag_style: state.gp.nametag_style.clone(),
-            nametag_rules: (grants, state.gp.nametag_rules.clone()),
-            tint_rules: [(grants, hurt(TintState::Hurt)), (grants, hurt(TintState::NotHurt))],
-            ..Default::default()
-        });
+            nametag_rules: state.gp.nametag_rules.clone(),
+            annotations: state.gp.annotations.clone(),
+            tint_rules: state.gp.tints.clone(),
+            tooltip_lines: state.gp.tooltip_lines.clone(),
+            chat_actions: state.gp.chat_actions.clone(),
+        };
+        let _ = hurt;
+        let merged = Arc::new(Presentation::merge([(grants, &own)]));
+        native.chat_actions = !state.gp.chat_actions.is_empty();
         presentation.set_mod_presentation(Arc::clone(&merged));
         if let Some(style) = actor_style.as_deref_mut() {
             style.presentation = merged;

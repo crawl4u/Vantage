@@ -20,6 +20,8 @@ pub(in crate::modding) struct NativePanel {
     /// line x, line y, pixel x, pixel y.
     pub scroll_keys: Vec<String>,
     pub scroll: [f32; 4],
+    /// Vantage has clickable spans in the chat, so their clicks come to it.
+    pub chat_actions: bool,
 }
 
 impl Default for NativePanel {
@@ -31,6 +33,7 @@ impl Default for NativePanel {
             reserved: Vec::new(),
             scroll_keys: Vec::new(),
             scroll: [0.0; 4],
+            chat_actions: false,
         }
     }
 }
@@ -212,7 +215,7 @@ pub(in crate::modding) fn prepare_native_input(
             presentation.mod_ui_mut().cancel_mod_panel_pointer_input();
         }
     }
-    let events = events
+    let mut events: Vec<mod_host::ControlEvent> = events
         .into_iter()
         .take(ui::mod_panel::MAX_PANEL_EVENTS)
         .map(|event| mod_host::ControlEvent {
@@ -220,6 +223,16 @@ pub(in crate::modding) fn prepare_native_input(
             value: event.value,
         })
         .collect();
+    // A click on a span Vantage made clickable in the chat arrives with the menu's own events.
+    if native.chat_actions {
+        events.extend(
+            presentation
+                .take_chat_extension_actions()
+                .into_iter()
+                .take(ui::mod_panel::MAX_PANEL_EVENTS)
+                .map(|id| mod_host::ControlEvent { id, value: 1.0 }),
+        );
+    }
     open = presentation.mod_ui().mod_panel_open();
     let pointer_closed = before_pointer_open && !open;
     if !open

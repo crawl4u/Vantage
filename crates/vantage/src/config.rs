@@ -2282,7 +2282,7 @@ pub fn page_keys(page: &str) -> &'static [&'static str] {
         "Hurt camera" => &["hurt_off", "hurt_strength", "hurt_fixed"],
         "Menu blur" => &["blur_amount", "blur_dim", "blur_sat"],
         "Waypoint settings" => &[
-            "wp_confirm", "wp_death", "wp_quick_name", "wp_color", "wp_world", "wp_compass", "wp_beams", "wp_borders", "wp_shadow", "wp_padding", "wp_label_scale", "wp_highlight", "wp_line", "wp_distance",
+            "wp_confirm", "wp_death", "wp_chat", "wp_quick_name", "wp_color", "wp_world", "wp_compass", "wp_beams", "wp_borders", "wp_shadow", "wp_padding", "wp_label_scale", "wp_highlight", "wp_line", "wp_distance",
             "wp_near", "wp_hidden",
         ],
         "Damage indicator" => &["dmg_size", "dmg_time", "dmg_color", "dmg_hearts"],

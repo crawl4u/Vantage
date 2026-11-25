@@ -129,6 +129,8 @@ pub struct GameplaySettings {
     pub wp_confirm: bool,
     /// Mark where you die.
     pub wp_death: bool,
+    /// Coordinates in chat can be clicked to make a waypoint.
+    pub wp_chat: bool,
     pub wp_quick_name: String,
     pub wp_beams: bool,
     pub wp_borders: bool,
@@ -239,6 +241,7 @@ impl Default for GameplaySettings {
             wp_color: 0,
             wp_confirm: false,
             wp_death: false,
+            wp_chat: true,
             wp_quick_name: "Quick Waypoint".to_owned(),
             wp_beams: true,
             wp_borders: true,
@@ -396,6 +399,7 @@ impl GameplaySettings {
             "gp_wp_on" => &mut self.wp_on,
             "gp_wp_confirm" => &mut self.wp_confirm,
             "gp_wp_death" => &mut self.wp_death,
+            "gp_wp_chat" => &mut self.wp_chat,
             "gp_wp_beams" => &mut self.wp_beams,
             "gp_wp_borders" => &mut self.wp_borders,
             "gp_wp_shadow" => &mut self.wp_shadow,
