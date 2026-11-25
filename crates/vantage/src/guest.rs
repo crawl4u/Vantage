@@ -172,6 +172,9 @@ struct MonumentState {
 
 #[derive(Default)]
 struct State {
+    /// The HUD editor was open last frame, so leaving it resets its panels once (and not every frame, which would end a drag or
+    /// a typed field as soon as it started).
+    was_moving: bool,
     /// A slider was being dragged last frame, so its release saves the settings once.
     was_dragging: bool,
     /// Coordinates seen in chat that can be clicked, newest last, and the chat read so far.
@@ -3152,8 +3155,11 @@ impl State {
         if std::mem::replace(&mut self.was_dragging, dragging) && !dragging {
             effect = effect.merge(Effect { save: true, republish: true, ..Effect::default() });
         }
-        if !self.panel.moving {
+        if !self.panel.moving && std::mem::replace(&mut self.was_moving, false) {
             self.gui.editor_closed();
+        }
+        if self.panel.moving {
+            self.was_moving = true;
         }
         if !controls.panel_open {
             self.gui.closed();
