@@ -42,7 +42,7 @@ pub const CONTROLS: [Control; 10] = [
     Control { id: "fx_tint_on", label: "Damage tint", help: "Flashes the edges of the screen when you are hurt.", section: "Damage tint", kind: Kind::Toggle },
     Control { id: "fx_tint_strength", label: "Strength (%)", help: "", section: "Damage tint", kind: slider(10.0, 100.0, 5.0) },
     Control { id: "fx_tint_color", label: "Colour", help: "", section: "Damage tint", kind: Kind::Choice },
-    Control { id: "fx_blur_on", label: "Motion blur", help: "Smears the view in the direction you turn it.", section: "Motion blur", kind: Kind::Toggle },
+    Control { id: "fx_blur_on", label: "Motion blur", help: "The game's own motion blur, switched on and set by this strength.", section: "Motion blur", kind: Kind::Toggle },
     Control { id: "fx_blur_strength", label: "Strength (%)", help: "", section: "Motion blur", kind: slider(10.0, 100.0, 5.0) },
 ];
 
@@ -163,7 +163,7 @@ fn effect(uv: vec2<f32>) -> vec3<f32> {
 }
 "#;
 
-/// Motion blur: `param(0..2)` the smear across the whole sample span, in screen widths and heights.
+/// Motion blur: not drawn here. The host sets the game's own blur to the shutter angle `param(0)` asks for.
 const BLUR: &str = r#"
 fn effect(uv: vec2<f32>) -> vec3<f32> {
     let span = vec2<f32>(param(0u), param(1u));
@@ -188,13 +188,6 @@ pub const PASSES: [PassDef; 3] = [
 
 /// How long the damage tint takes to fade, in seconds.
 const TINT_SECONDS: f32 = 0.7;
-/// A turn of this many degrees is a screen width.
-const BLUR_DEGREES: f32 = 90.0;
-/// How long the shutter is open at full strength, in seconds: a turn smears over the part of it that passes.
-const SHUTTER_SECONDS: f32 = 1.0 / 10.0;
-/// How quickly the smear follows the turn, in seconds: long enough that one jolt is not a streak.
-const BLUR_FOLLOW_SECONDS: f32 = 0.08;
-
 /// The facts the passes follow and what was last sent to the host.
 #[derive(Clone, Debug, Default)]
 pub struct Driver {
@@ -206,9 +199,6 @@ pub struct Driver {
     pub combat_after: u64,
     sent: [Option<(bool, Vec<f32>)>; 3],
     tint: f32,
-    view: Option<[f32; 2]>,
-    /// How fast the view turns, in screen widths and heights a second, smoothed.
-    blur: [f32; 2],
 }
 
 impl Driver {
@@ -217,25 +207,10 @@ impl Driver {
         self.tint = 1.0;
     }
 
-    /// Moves the tint and the blur on by `dt` seconds. `view` is the yaw and pitch in degrees, when they are known.
-    pub fn step(&mut self, dt: f32, view: Option<[f32; 2]>) {
+    /// Moves the tint on by `dt` seconds.
+    pub fn step(&mut self, dt: f32) {
         let dt = if dt.is_finite() { dt.clamp(0.0, 0.25) } else { 0.0 };
         self.tint = (self.tint - dt / TINT_SECONDS).max(0.0);
-        let turn = match (view, self.view) {
-            (Some([yaw, pitch]), Some([last_yaw, last_pitch])) => {
-                let wrap = |d: f32| (d + 180.0).rem_euclid(360.0) - 180.0;
-                [wrap(yaw - last_yaw), pitch - last_pitch]
-            }
-            _ => [0.0, 0.0],
-        };
-        self.view = view;
-        // How fast it turns, in screens a second, followed over a few hundredths of a second whatever the frame rate: a frame
-        // at 1,500 a second turns hardly at all, but the smear is the speed times how long the shutter is open.
-        let rate = if dt > 1e-4 { [-turn[0] / dt / BLUR_DEGREES, -turn[1] / dt / (BLUR_DEGREES * 0.56)] } else { [0.0, 0.0] };
-        let follow = 1.0 - (-dt / BLUR_FOLLOW_SECONDS).exp();
-        for (blur, target) in self.blur.iter_mut().zip(rate) {
-            *blur += (target - *blur) * follow;
-        }
     }
 
     /// Each pass's switch and parameters for these settings.
@@ -244,13 +219,11 @@ impl Driver {
         let colour = |index: usize| COLOURS[index.min(COLOURS.len() - 1)];
         let [fr, fg, fb] = colour(s.fog_colour);
         let [tr, tg, tb] = colour(s.tint_colour);
-        let shutter = s.blur_strength / 100.0 * SHUTTER_SECONDS;
-        let smear = [(self.blur[0] * shutter).clamp(-0.25, 0.25), (self.blur[1] * shutter).clamp(-0.25, 0.25)];
-        let blurring = s.blur_on && smear[0].abs() + smear[1].abs() > 0.0005;
         [
             (s.fog_on, vec![s.fog_start, s.fog_end.max(s.fog_start + 1.0), s.fog_strength / 100.0, fr, fg, fb]),
             (s.tint_on && self.tint > 0.0, vec![self.tint, tr, tg, tb, s.tint_strength / 100.0]),
-            (blurring, vec![smear[0], smear[1]]),
+            // The game's own motion blur, at this share of a full turn of the shutter (the host reads it, nothing is drawn).
+            (s.blur_on, vec![(s.blur_strength / 100.0).clamp(0.0, 1.0)]),
         ]
     }
 
@@ -310,58 +283,13 @@ mod tests {
         assert!(!driver.wanted(&s)[1].0, "nothing shows before a hurt");
         driver.hurt();
         assert!(driver.wanted(&s)[1].0 && driver.wanted(&s)[1].1[0] == 1.0);
-        driver.step(0.35, None);
+        driver.step(0.35);
         let half = driver.wanted(&s)[1].1[0];
         assert!(half > 0.3 && half < 0.7, "{half}");
         for _ in 0..4 {
-            driver.step(0.25, None);
+            driver.step(0.25);
         }
         assert!(!driver.wanted(&s)[1].0, "gone when it has faded");
-    }
-
-    #[test]
-    fn the_blur_follows_the_turn_of_the_view_and_settles_when_it_stops() {
-        let s = EffectSettings { blur_on: true, ..EffectSettings::default() };
-        let mut driver = Driver::default();
-        driver.step(0.016, Some([10.0, 0.0]));
-        assert!(!driver.wanted(&s)[2].0, "the first reading has nothing to compare with");
-        driver.step(0.016, Some([40.0, 0.0]));
-        let smear = driver.wanted(&s)[2].clone();
-        assert!(smear.0 && smear.1[0] < 0.0, "a turn to the right smears to the left: {smear:?}");
-        // The yaw wraps round 360 without a jump.
-        let mut wrap = Driver::default();
-        wrap.step(0.016, Some([359.0, 0.0]));
-        wrap.step(0.016, Some([1.0, 0.0]));
-        assert!(wrap.wanted(&s)[2].1[0].abs() < 0.05, "a two degree turn, not a 358 degree one");
-        for _ in 0..30 {
-            driver.step(0.016, Some([40.0, 0.0]));
-        }
-        assert!(!driver.wanted(&s)[2].0, "it settles once the view is still");
-    }
-
-    #[test]
-    fn the_blur_depends_on_how_fast_the_view_turns_not_on_the_frame_rate() {
-        let s = EffectSettings { blur_on: true, ..EffectSettings::default() };
-        // The same turn of 90 degrees a second, seen at 60 and at 1,500 frames a second.
-        let smear_at = |fps: f32| {
-            let mut driver = Driver::default();
-            let dt = 1.0 / fps;
-            let mut yaw = 0.0;
-            for _ in 0..(fps as usize) / 2 {
-                yaw += 90.0 * dt;
-                driver.step(dt, Some([yaw, 0.0]));
-            }
-            driver.wanted(&s)[2].1[0].abs()
-        };
-        let (slow, fast) = (smear_at(60.0), smear_at(1500.0));
-        assert!(slow > 0.01 && fast > 0.01, "a turn shows at any frame rate: {slow} {fast}");
-        assert!((slow - fast).abs() / slow < 0.15, "and by the same amount: {slow} {fast}");
-        // A faster turn smears more, and a slower one less.
-        let mut driver = Driver::default();
-        for i in 0..40 {
-            driver.step(0.016, Some([i as f32 * 4.0, 0.0]));
-        }
-        assert!(driver.wanted(&s)[2].1[0].abs() > slow);
     }
 
     #[test]

@@ -2695,7 +2695,25 @@ pub fn valid_bind(bind: &str) -> bool {
 /// A binding as the menu shows it: its parts apart.
 #[must_use]
 pub fn bind_text(bind: &str) -> String {
-    bind.replace('+', " + ")
+    let name = |key: &str| -> String {
+        // A letter or digit key is shown as the character itself: "KeyC" is C and "Digit1" is 1.
+        let bare = key.strip_prefix("Key").filter(|rest| rest.len() == 1).or_else(|| key.strip_prefix("Digit").filter(|rest| rest.len() == 1));
+        bare.unwrap_or(key).to_owned()
+    };
+    bind.split('+').map(name).collect::<Vec<_>>().join(" + ")
+}
+
+#[cfg(test)]
+mod bind_text_tests {
+    use super::bind_text;
+
+    #[test]
+    fn a_letter_or_digit_key_is_shown_as_the_character() {
+        assert_eq!(bind_text("KeyC"), "C");
+        assert_eq!(bind_text("Digit7"), "7");
+        assert_eq!(bind_text("ControlLeft+KeyZ"), "ControlLeft + Z");
+        assert_eq!(bind_text("Equal"), "Equal");
+    }
 }
 
 #[cfg(test)]
@@ -2724,7 +2742,7 @@ mod tests {
         let mut pressed = held(&["KeyG", "KeyH", "Space"]);
         read_combos(&mut pressed, &held(&["ControlLeft"]), &["Ctrl+KeyG", "Alt+KeyH"]);
         assert_eq!(pressed, held(&["Ctrl+KeyG", "KeyH", "Space"]));
-        assert_eq!(bind_text("Ctrl+KeyG"), "Ctrl + KeyG");
+        assert_eq!(bind_text("Ctrl+KeyG"), "Ctrl + G");
     }
 
     #[test]

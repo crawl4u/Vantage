@@ -614,7 +614,8 @@ fn same(a: &Value<'_>, b: &Value<'_>) -> bool {
 fn rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Settings, tab: usize) -> Vec<Row<'a>> {
     let switch = mod_of_tab(tab).map(|id| Row {
         id,
-        label: "Enabled",
+        // Overlay Tweaks will hold a switch for each overlay: its first is Glass.
+        label: if tab == GLASS_PAGE { "Glass" } else { "Enabled" },
         value: crate::panel::value(settings, state, id),
         changed: false,
         section: None,
@@ -637,6 +638,8 @@ fn rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Setting
 const LAYOUT_PAGE: usize = 1;
 /// The Zoom page.
 const ZOOM_PAGE: usize = 4;
+/// The Overlay Tweaks page.
+const GLASS_PAGE: usize = 25;
 
 /// The General page's theme switch.
 fn appearance_row<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Settings) -> Row<'a> {

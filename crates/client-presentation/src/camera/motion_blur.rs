@@ -16,6 +16,12 @@ struct CameraAnchor {
     death_rotation: Option<Quat>,
 }
 
+/// A shutter angle a mod asks for, in degrees, applied when it is larger than the one the video setting gives.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq)]
+pub struct ModMotionBlur {
+    pub shutter_degrees: Option<f32>,
+}
+
 /// Tracks the camera anchors consumed by the rendered pose, independently of gameplay prediction.
 #[derive(Default)]
 pub struct MotionBlurHistory {
@@ -27,6 +33,7 @@ pub struct MotionBlurHistory {
 pub fn apply_camera_motion_blur(
     mut commands: Commands,
     settings: Res<CameraSettingsAuthority>,
+    requested: Option<Res<ModMotionBlur>>,
     view: Res<LocalViewPose>,
     server: Res<ServerCameraView>,
     time: Option<Res<Time<Real>>>,
@@ -34,7 +41,8 @@ pub fn apply_camera_motion_blur(
     mut cameras: Query<(Entity, &mut Camera3d, Option<&mut CameraMotionBlur>), With<FlyCamera>>,
 ) {
     let quality = settings.motion_blur();
-    if quality == ui::MotionBlurQuality::Off {
+    let asked = requested.as_deref().and_then(|r| r.shutter_degrees).filter(|degrees| degrees.is_finite() && *degrees > 0.0);
+    if quality == ui::MotionBlurQuality::Off && asked.is_none() {
         history.previous = None;
         for (entity, _, blur) in &mut cameras {
             if blur.is_some() {
@@ -55,7 +63,9 @@ pub fn apply_camera_motion_blur(
         history.epoch = history.epoch.wrapping_add(1);
         history.previous = Some(anchor);
     }
-    let exposure_seconds = quality.shutter_angle_degrees() / 360.0 / ui::MOTION_BLUR_REFERENCE_FPS;
+    let degrees = quality.shutter_angle_degrees().max(asked.unwrap_or(0.0)).min(360.0);
+    let exposure_seconds = degrees / 360.0 / ui::MOTION_BLUR_REFERENCE_FPS;
+    let sampling = if quality == ui::MotionBlurQuality::Off { ui::MotionBlurQuality::Medium } else { quality };
     for (entity, mut camera, blur) in &mut cameras {
         let usage = TextureUsages::from(camera.depth_texture_usages);
         if !usage.contains(TextureUsages::TEXTURE_BINDING) {
@@ -67,7 +77,7 @@ pub fn apply_camera_motion_blur(
             } else {
                 exposure_seconds
             },
-            samples: quality.sample_count(),
+            samples: sampling.sample_count(),
             reset_epoch: history.epoch,
             delta_seconds: time.as_ref().map_or(0.0, |time| time.delta_secs()),
         };

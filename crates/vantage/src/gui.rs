@@ -632,6 +632,22 @@ fn number(v: f32, step: f32) -> String {
     format!("{v:.decimals$}")
 }
 
+/// The id prefix of the field that types a slider's number: the rest is the slider's own id.
+const NUM_PREFIX: &str = "num:";
+
+/// The action for text typed into field `id`: a slider's number becomes its value, anything else is a text.
+fn text_action(id: String, text: String, submit: bool) -> Option<Action> {
+    match id.strip_prefix(NUM_PREFIX) {
+        Some(slider) => {
+            if !submit {
+                return None;
+            }
+            text.trim().replace(',', ".").parse::<f32>().ok().filter(|v| v.is_finite()).map(|v| Action::EventValue(slider.to_owned(), v))
+        }
+        None => Some(Action::Text { id, text, submit }),
+    }
+}
+
 /// A lighter version of a colour, for a hovered accent button.
 fn color_up(c: Rgba) -> Rgba {
     [(c[0] + 0.12).min(1.0), (c[1] + 0.12).min(1.0), (c[2] + 0.12).min(1.0), c[3]]
@@ -1858,10 +1874,10 @@ impl GuiMenu {
                 }
             }
             if typed.submit || typed.cancel {
-                actions.push(Action::Text { id: id.clone(), text: text.clone(), submit: true });
+                actions.extend(text_action(id.clone(), text.clone(), true));
                 self.field = None;
             } else if *text != before {
-                actions.push(Action::Text { id: id.clone(), text: text.clone(), submit: false });
+                actions.extend(text_action(id.clone(), text.clone(), false));
             }
         }
     }
@@ -1883,12 +1899,12 @@ impl GuiMenu {
             match (on_field, self.field.take()) {
                 (Some((id, text)), previous) => {
                     if let Some((old_id, old_text)) = previous.filter(|(old, _)| *old != id) {
-                        actions.push(Action::Text { id: old_id, text: old_text, submit: true });
+                        actions.extend(text_action(old_id, old_text, true));
                     }
-                    let keep = self.field_text(&id).unwrap_or(text);
+                    let keep = self.field_text(&id).unwrap_or(if id.starts_with(NUM_PREFIX) { String::new() } else { text });
                     self.field = Some((id, keep));
                 }
-                (None, Some((old_id, old_text))) => actions.push(Action::Text { id: old_id, text: old_text, submit: true }),
+                (None, Some((old_id, old_text))) => actions.extend(text_action(old_id, old_text, true)),
                 (None, None) => {}
             }
         }
@@ -2259,8 +2275,21 @@ impl GuiMenu {
             Kind::Slider { value, min, max, step } => {
                 let box_w = px(46.0);
                 let value_box = Rect::new(right - box_w, mid - px(12.0), box_w, px(24.0));
-                d.rect(value_box, p.field, Radii::all(px(RADII.xs)));
-                d.line(value_box, &number(value, step), px(text::SMALL.size), p.text, Align::Centre);
+                // The number is a field: a press types a new value, and Enter sets it (the slider clamps it).
+                let field_id = format!("{NUM_PREFIX}{}", opt.id);
+                let at = self.acts.len();
+                self.acts.push(Act::Field { id: field_id.clone(), text: String::new() });
+                let hit = Hit::Act(at);
+                let typing = self.field.as_ref().filter(|(id, _)| *id == field_id).map(|(_, t)| t.clone());
+                d.rect(value_box, if typing.is_some() { p.dim } else { d.hot(hit, p.field, p.dim) }, Radii::all(px(RADII.xs)));
+                if let Some(text) = &typing {
+                    d.ring(value_box, Radii::all(px(RADII.xs)), 1.0, p.accent);
+                    let caret = (self.clock * 2.0) as u32 % 2 == 0;
+                    d.line(value_box, &if caret { format!("{text}|") } else { text.clone() }, px(text::SMALL.size), p.text, Align::Centre);
+                } else {
+                    d.line(value_box, &number(value, step), px(text::SMALL.size), p.text, Align::Centre);
+                }
+                d.region(hit, value_box);
                 let track = Rect::new(value_box.x - px(space::M) - px(150.0), mid - px(2.0), px(150.0), px(4.0));
                 let t = if max > min { ((value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
                 d.rect(track, p.dim, Radii::all(px(2.0)));

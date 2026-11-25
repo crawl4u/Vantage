@@ -129,6 +129,7 @@ pub(super) struct Appliers<'w, 's> {
     network: Option<Res<'w, client_runtime::network::NetworkHandle<super::PackApplication>>>,
     actors: Option<Res<'w, render_scene::ActorRenderFrame>>,
     render_output: Option<ResMut<'w, NativeRenderOutput>>,
+    motion_blur: Option<ResMut<'w, client_presentation::camera::motion_blur::ModMotionBlur>>,
     surface_rules: Option<ResMut<'w, super::terrain_surfaces::NativeSurfaceRules>>,
 }
 
@@ -165,6 +166,7 @@ pub(super) fn update(
         network,
         actors,
         mut render_output,
+        mut motion_blur,
         surface_rules,
         cameras,
     } = appliers;
@@ -289,6 +291,13 @@ pub(super) fn update(
         && rules.0 != state.gp.surface_rules
     {
         rules.0.clone_from(&state.gp.surface_rules);
+    }
+    // The motion blur is the game's own, at the shutter angle the mod asks for.
+    if let Some(blur) = motion_blur.as_deref_mut() {
+        let asked = state.draw.motion_blur_degrees();
+        if blur.shutter_degrees != asked {
+            blur.shutter_degrees = asked;
+        }
     }
     if let Some(output) = state.draw.finish()
         && let Some(render_output) = render_output.as_deref_mut()

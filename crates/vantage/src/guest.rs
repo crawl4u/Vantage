@@ -1247,15 +1247,7 @@ impl State {
                 }
             }
         }
-        let view = if fx.blur_on {
-            match crate::hive_host::counted(|| player_state::read_motion()) {
-                Ok(Some(motion)) => Some([motion.yaw, motion.pitch]),
-                _ => None,
-            }
-        } else {
-            None
-        };
-        self.fx.step(dt, view);
+        self.fx.step(dt);
         if !self.fx.registered && !self.fx.refused {
             for def in crate::effects::PASSES {
                 let spec = render::PassSpec { name: def.name.to_owned(), order: def.order, source: def.source.to_owned(), depth: def.depth };

@@ -19,6 +19,9 @@ pub(crate) struct NativeRenderOutput {
     pub(crate) generation: u64,
 }
 
+/// The pass whose strength sets the game's own motion blur instead of drawing anything.
+const MOTION_BLUR_PASS: &str = "vantage_blur";
+
 /// Retained geometry, instances and masks owned by native Vantage.
 pub(super) struct NativeDrawing {
     store: Store,
@@ -162,6 +165,11 @@ impl NativeDrawing {
         Ok(())
     }
 
+    /// The shutter angle the motion blur pass asks for, in degrees, while it is on. The game's own blur draws it.
+    pub(super) fn motion_blur_degrees(&self) -> Option<f32> {
+        self.passes.iter().find(|pass| pass.name == MOTION_BLUR_PASS && pass.enabled).map(|pass| pass.params[0] * 360.0)
+    }
+
     /// Removes a registered pass.
     pub(super) fn remove_pass(&mut self, name: &str) -> Result<(), String> {
         let before = self.passes.len();
@@ -192,7 +200,7 @@ impl NativeDrawing {
             return None;
         }
         self.changed = false;
-        self.output.passes = self.passes.iter().filter(|pass| pass.enabled).cloned().collect();
+        self.output.passes = self.passes.iter().filter(|pass| pass.enabled && pass.name != MOTION_BLUR_PASS).cloned().collect();
         self.output.passes.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
         self.output.retained = retained;
         self.output.masks = masks;

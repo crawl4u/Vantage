@@ -178,6 +178,7 @@ impl Plugin for CameraPresentationPlugin {
                 self.capture_on_start,
             ))
             .init_resource::<CameraSettingsAuthority>()
+            .init_resource::<motion_blur::ModMotionBlur>()
             .init_resource::<antialiasing::CameraAntiAliasingSupport>()
             .init_resource::<CameraFovInputs>()
             .init_resource::<CameraFovState>()
