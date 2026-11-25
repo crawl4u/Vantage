@@ -70,7 +70,7 @@ pub const KINDS: [(&str, Kind); 64] = [
     ("gp_dmg_on", Kind::Art(Art::Lightning01)),
     ("gp_wp_on", Kind::Preview),
     ("gp_no_hurt_cam", Kind::Line("pulse")),
-    ("gp_toggle_sprint", Kind::Layered(&vantage_gui::layered_art::TOGGLE_SPRINT)),
+    ("gp_toggle_sprint", Kind::Glyph),
     ("gp_toggle_sneak", Kind::Glyph),
     ("gp_always_sprint", Kind::Glyph),
     ("gp_cursor_center", Kind::Glyph),

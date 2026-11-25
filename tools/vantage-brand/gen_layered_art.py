@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn layers_are_faintest_first_and_stay_on_the_icon_grid() {
-        for art in [&MOTION_BLUR, &TOGGLE_SPRINT] {
+        for art in [&MOTION_BLUR, &MOTION_BLUR_PIXEL] {
             assert!(art.layers.len() >= 2);
             assert!(art.layers.windows(2).all(|pair| pair[0].0 < pair[1].0), "the trail is drawn before the figure");
             for (_, shapes) in art.layers {
@@ -131,9 +131,9 @@ def main():
         "/// An icon of layers drawn faintest first: each is an opacity (0 to 255) and its solid shapes.\n"
         "#[derive(Debug, PartialEq)]\npub struct Layered {\n    pub layers: &'static [(u8, &'static [Shape])],\n}\n\n"
         "/// The shapes hold no NaN, so equality is total.\nimpl Eq for Layered {}\n\n"
-        + emit("MOTION_BLUR", pixel_layers(runner), "A pixel-art runner with a trail.")
+        + emit("MOTION_BLUR_PIXEL", pixel_layers(runner), "The pixel-art runner with a trail, the motion blur icon in the pixel style.")
         + "\n"
-        + emit("TOGGLE_SPRINT", sprint_layers, "A running figure with speed trails.")
+        + emit("MOTION_BLUR", sprint_layers, "The smooth runner with a trail, the motion blur icon.")
         + TEST_BLOCK
     )
     open(out, "w", newline="\n").write(text)

@@ -10,7 +10,7 @@ preview and how a new mod gets its icon. The single source of truth is the table
 | --- | --- | --- |
 | `Preview` | A small render of the mod's own output, drawn by `crates/vantage/src/gui/previews.rs` | Every mod in the HUD category (category `0` in `MODS`), the crosshair and the waypoint label |
 | `Art(..)` | An icon converted from the OneClient-style set (`crates/vantage-gui/src/icon_art.rs`) | A mod that has no output of its own on screen but matches an icon in the set, such as Fullbright (sun) or Time changer (moon) |
-| `Layered(..)` | A figure over its fading trail, converted from supplied artwork by `tools/vantage-brand/gen_layered_art.py` (`crates/vantage-gui/src/layered_art.rs`) | Toggle sprint and the Motion blur effect |
+| `Layered(..)` | A figure over its fading trail, converted from supplied artwork by `tools/vantage-brand/gen_layered_art.py` (`crates/vantage-gui/src/layered_art.rs`) | The Motion blur effect (a pixel-style version is kept beside it) |
 | `Glyph` | The mod's glyph of the icon font | Everything else, until it gets a converted icon |
 
 ## Deciding for a new mod
