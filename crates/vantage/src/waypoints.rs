@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The most waypoints kept in all (each is drawn with a few of the 1,024 world drawings the renderer takes), the most
+/// The most waypoints kept in all (each is drawn with a few of the 8,192 world drawings the renderer takes), the most
 /// the element lists, and the most read for the compass and the world.
 pub const MAX_WAYPOINTS: usize = 256;
 pub const SHOWN: usize = 5;

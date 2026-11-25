@@ -156,14 +156,14 @@ The guest's `budget.remaining-fuel` reports its cumulative invocation allowance 
 | Constant | Value | Scope |
 | --- | ---: | --- |
 | `mod_api::MAX_RENDER_CALLS` | 32 | Render and retained-drawing calls per callback, including refusals. |
-| `mod_api::MAX_DRAW_INSTANCES` | 1024 | Retained draw instances per owner. |
+| `mod_api::MAX_DRAW_INSTANCES` | 8192 | Retained draw instances per owner. |
 | `mod_api::MAX_DRAW_GEOMETRIES` | 256 | Retained geometries per owner. |
-| `mod_api::MAX_DRAW_VERTICES` | 65536 | Resident source vertices per owner. |
-| `mod_api::MAX_DRAW_INDICES` | 196608 | Resident source indices per owner. |
-| `mod_api::MAX_DRAW_GEOMETRY_BYTES` | 16777216 | Resident geometry bytes per owner. |
-| `mod_api::MAX_DRAW_MUTATION_BYTES` | 1048576 | Shared drawing mutation and copied asset bytes per callback. |
-| `mod_api::MAX_DRAW_EXPANDED_VERTICES` | 196608 | Expanded GPU vertices per owner. |
-| `mod_api::MAX_DRAW_VERTEX_WORK` | 786432 | Submitted vertex work, including repeated instances. |
+| `mod_api::MAX_DRAW_VERTICES` | 262144 | Resident source vertices per owner. |
+| `mod_api::MAX_DRAW_INDICES` | 786432 | Resident source indices per owner. |
+| `mod_api::MAX_DRAW_GEOMETRY_BYTES` | 67108864 | Resident geometry bytes per owner. |
+| `mod_api::MAX_DRAW_MUTATION_BYTES` | 4194304 | Shared drawing mutation and copied asset bytes per callback. |
+| `mod_api::MAX_DRAW_EXPANDED_VERTICES` | 1572864 | Expanded GPU vertices per owner. |
+| `mod_api::MAX_DRAW_VERTEX_WORK` | 6291456 | Submitted vertex work, including repeated instances. |
 | `mod_api::MAX_DRAW_GROUP_NAME_BYTES` | 32 | Frame group name bytes. |
 | `mod_api::MAX_DRAW_ENTITIES` | 16 | Retained actor references per owner. |
 | `mod_api::MAX_DRAW_ENTITY_RANGE_BLOCKS` | 64 | Actor reference radius around the view, in blocks. |

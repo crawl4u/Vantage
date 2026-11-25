@@ -15,9 +15,9 @@ pub const ACTOR_ANCHORS: u32 = 256;
 /// Complete scenes have separate bounds from the small input snapshot.
 pub const MAX_BYTES: usize = 256 << 10;
 /// A wire box may expand to twelve admitted line instances.
-pub const MAX_BOXES: usize = crate::MAX_DRAW_INSTANCES / 16;
+pub const MAX_BOXES: usize = 64;
 /// Remaining bounded tracer capacity within the retained instance allowance.
-pub const MAX_LINES: usize = crate::MAX_DRAW_INSTANCES / 8;
+pub const MAX_LINES: usize = 128;
 
 /// Drawing observes only the current connected-world scope.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

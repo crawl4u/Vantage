@@ -7,9 +7,9 @@
 use std::collections::HashMap;
 
 /// Numbers alive at once; the oldest goes first.
-pub const MAX_FLOATS: usize = 12;
-/// Characters drawn in one frame (the host takes 1024 instances in all).
-pub const MAX_GLYPHS: usize = 64;
+pub const MAX_FLOATS: usize = 32;
+/// Characters drawn in one frame (the renderer takes 8,192 instances in all).
+pub const MAX_GLYPHS: usize = 256;
 /// The smallest health drop that counts (health arrives in tenths of a point at least).
 const MIN_DROP: f32 = 0.05;
 
@@ -444,7 +444,7 @@ mod tests {
         t.retain_seen(&[]);
         t.note(1, Some(4.0), [0.0; 3], 1.0);
         assert!(t.floats.is_empty(), "after leaving, the first sighting records only");
-        for i in 0..20u64 {
+        for i in 0..MAX_FLOATS as u64 + 8 {
             t.note(100 + i, Some(10.0), [0.0; 3], 0.0);
             t.note(100 + i, Some(9.0), [0.0; 3], i as f64);
         }
@@ -459,7 +459,7 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert!(out[0].shift[0] < 0.0 && out[1].shift[0] > out[0].shift[0], "left to right, around the anchor");
         let mut many = Vec::new();
-        place_text(&"8".repeat(200), [0.0; 3], 0.7, 0.0, &mut many);
+        place_text(&"8".repeat(MAX_GLYPHS + 100), [0.0; 3], 0.7, 0.0, &mut many);
         assert_eq!(many.len(), MAX_GLYPHS);
     }
 

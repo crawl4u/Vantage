@@ -8,7 +8,7 @@ pub const BLOCK: &str = "minecraft:mob_spawner";
 /// How far around you spawners are looked for, in blocks.
 pub const SEARCH_RANGE: f32 = 96.0;
 /// Spawners drawn at most (three drawings each).
-pub const MAX_SHOWN: usize = 24;
+pub const MAX_SHOWN: usize = 128;
 /// The player must be this close for a spawner to work.
 pub const ACTIVATION_RADIUS: f32 = 16.0;
 

@@ -233,8 +233,8 @@ fn generated_arrow_wings_and_local_points_respect_contract_extent() {
 #[test]
 fn sdk_shapes_reject_excessive_expansion() {
     for result in [
-        circle(1., 10_000, COLOR),
-        sphere_wireframe(1., 3_000, COLOR),
+        circle(1., 100_000, COLOR),
+        sphere_wireframe(1., 30_000, COLOR),
     ] {
         let Err(error) = result else {
             panic!("SDK accepted geometry beyond the expansion limit");

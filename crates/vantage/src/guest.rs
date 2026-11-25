@@ -848,7 +848,7 @@ fn lift_outline(mut boxes: Vec<[f64; 6]>) -> Vec<[f64; 6]> {
 }
 
 const WAYPOINT_LABELS: &str = "technic-waypoint-labels";
-const WAYPOINT_MAX_INSTANCES: usize = 900;
+const WAYPOINT_MAX_INSTANCES: usize = 7_000;
 /// How many labels are drawn (the nearest ones; every waypoint has its beam and box).
 const WAYPOINT_LABELS_SHOWN: usize = 5;
 /// Frames between two looks at who is in hitting range (Reach display's highlight).

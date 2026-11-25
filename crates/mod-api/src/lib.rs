@@ -250,16 +250,17 @@ mod fuel_tests;
 pub mod drawing;
 
 /// Retained drawing budgets per owner; aggregate capacity is reserved for every loaded mod.
-pub const MAX_DRAW_INSTANCES: usize = 1024;
+pub const MAX_DRAW_INSTANCES: usize = 8192;
 pub const MAX_DRAW_GEOMETRIES: usize = 256;
-pub const MAX_DRAW_VERTICES: usize = 65_536;
-pub const MAX_DRAW_INDICES: usize = 196_608;
-pub const MAX_DRAW_GEOMETRY_BYTES: usize = 16 * 1024 * 1024;
-pub const MAX_DRAW_MUTATION_BYTES: usize = 1024 * 1024;
+pub const MAX_DRAW_VERTICES: usize = 262_144;
+pub const MAX_DRAW_INDICES: usize = 786_432;
+pub const MAX_DRAW_GEOMETRY_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_DRAW_MUTATION_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_DRAW_GROUP_NAME_BYTES: usize = 32;
 
-/// Bounds host-expanded GPU topology independently of source vertex and index counts.
-pub const MAX_DRAW_EXPANDED_VERTICES: usize = MAX_DRAW_INDICES;
+/// Bounds host-expanded GPU topology independently of source vertex and index counts: room for the instances
+/// of `MAX_DRAW_INSTANCES`, each expanded from shared geometry.
+pub const MAX_DRAW_EXPANDED_VERTICES: usize = 1_572_864;
 
 /// Current actor observations and retained actor references, per drawing owner.
 pub const MAX_DRAW_ENTITIES: usize = MAX_READ_ACTORS;
