@@ -245,6 +245,23 @@ enum Act {
     Slider { id: String, track: Rect, min: f32, max: f32, step: f32 },
     /// A text field: pressing it starts typing into it.
     Field { id: String, text: String },
+    /// The three dots of a row: opens its menu.
+    RowMenu(RowMenu),
+    /// Anything outside the open row menu: closes it.
+    Dismiss,
+}
+
+/// A row's menu of actions: where it opens and what its row allows.
+#[derive(Clone, Debug, PartialEq)]
+struct RowMenu {
+    /// The row's control id.
+    id: String,
+    /// The row holds a key, which the menu can unbind.
+    key: bool,
+    /// The row differs from its default, which the menu can restore.
+    changed: bool,
+    /// The menu's corner, in window units.
+    at: Vec2,
 }
 
 fn color(c: Rgba) -> Color {
@@ -407,6 +424,16 @@ impl Painter {
 
 /// The page's state between frames.
 pub struct GuiMenu {
+    /// The player's menu preferences, as of the frame being built.
+    prefs: crate::menu_prefs::MenuPrefs,
+    /// The menu of actions a row has open, if any.
+    row_menu: Option<RowMenu>,
+    /// The rows drawn this frame with what their menu offers, for a right click on one.
+    rows: Vec<RowMenu>,
+    /// The rect of each row in `rows`.
+    row_rects: Vec<Rect>,
+    /// The pointer in window units as of this frame's build.
+    pointer_local: Option<Vec2>,
     /// The control whose key is being bound, which shows its prompt.
     binding: Option<&'static str>,
     scroll: Spring,
@@ -497,6 +524,11 @@ const DRAG_START: f32 = 6.0;
 impl Default for GuiMenu {
     fn default() -> Self {
         Self {
+            prefs: crate::menu_prefs::MenuPrefs::default(),
+            row_menu: None,
+            rows: Vec::new(),
+            row_rects: Vec::new(),
+            pointer_local: None,
             binding: None,
             scroll: Spring::new(0.0, 22.0),
             scroll_target: 0.0,
@@ -537,6 +569,15 @@ impl Default for GuiMenu {
             field: None,
             clock: 0.0,
         }
+    }
+}
+
+/// The card under the pointer, by its index in the card list: a hit names the card's place in the shown order, which a
+/// filter, a sort or a move makes different from its index.
+fn hovered_card(hover: Option<Hit>, order: &[usize]) -> Option<usize> {
+    match hover {
+        Some(Hit::Card(n) | Hit::Switch(n) | Hit::Star(n) | Hit::Hide(n)) => order.get(n).copied(),
+        _ => None,
     }
 }
 
@@ -593,6 +634,14 @@ impl GuiMenu {
     }
 
     /// The window's size now: it grows from a little under its full size as it opens.
+    /// `p` with the panels made solid when the player reduced transparency.
+    fn solid(&self, mut p: Palette) -> Palette {
+        if self.prefs.reduce_transparency {
+            p.panel[3] = 1.0;
+        }
+        p
+    }
+
     fn zoom(&self) -> f32 {
         0.95 + 0.05 * self.open.value().clamp(0.0, 1.0)
     }
@@ -693,6 +742,11 @@ impl GuiMenu {
         self.clock += input.dt;
         self.page.set_target(1.0);
         self.page.step(input.dt);
+        // With animations off the window is open or shut, and a page is there, at once.
+        if !self.prefs.animations {
+            self.open.snap(if self.closing { 0.0 } else { 1.0 });
+            self.page.snap(1.0);
+        }
         if self.hover != self.hover_seen {
             self.hover_seen = self.hover;
             self.hover_clock = 0.0;
@@ -789,6 +843,7 @@ impl GuiMenu {
 
     /// Runs one frame of the Mods page.
     pub fn frame(&mut self, settings: &Settings, state: &PanelState, input: Input) -> (Scene, Vec<Action>) {
+        self.prefs = settings.menu_prefs.clone();
         let (cards, order, chips, active_chip, active_sort) = menu_v2::grid(settings, state);
         if self.glow.len() < cards.len() {
             self.glow.resize(cards.len(), Spring::new(0.0, 18.0));
@@ -803,8 +858,9 @@ impl GuiMenu {
             }
             self.grid_key = key;
         }
+        let hovered = hovered_card(self.hover, &order);
         for (i, glow) in self.glow.iter_mut().enumerate() {
-            let on = matches!(self.hover, Some(Hit::Card(n) | Hit::Switch(n) | Hit::Star(n) | Hit::Hide(n)) if n == i);
+            let on = hovered == Some(i);
             glow.set_target(if on { 1.0 } else { 0.0 });
             glow.step(input.dt);
         }
@@ -899,7 +955,7 @@ impl GuiMenu {
         let side = px(SIDEBAR_WIDTH);
         // The sidebar is a lighter pane than the pages beside it.
         let lg = px(WINDOW_RADIUS);
-        d.rect(Rect::new(0.0, 0.0, side, h), if d.light { [0.72, 0.76, 0.95, 0.35] } else { [0.09, 0.09, 0.11, 0.62] }, Radii { tl: lg, tr: 0.0, br: 0.0, bl: lg });
+        d.rect(Rect::new(0.0, 0.0, side, h), if d.p.panel[3] >= 1.0 { d.p.raised } else if d.light { [0.72, 0.76, 0.95, 0.35] } else { [0.09, 0.09, 0.11, 0.62] }, Radii { tl: lg, tr: 0.0, br: 0.0, bl: lg });
         d.rect(Rect::new(side, 0.0, 0.35, h), d.veil(0.12), Radii::default());
         let logo_w = side - px(space::XXL * 2.0);
         let logo = Rect::new(px(space::XXL), px(space::XL), logo_w, logo_w * vantage_ui::brand::SIZE[1] / vantage_ui::brand::SIZE[0]);
@@ -992,7 +1048,7 @@ impl GuiMenu {
         light: bool,
         input: Input,
     ) -> Scene {
-        let p = if light { Palette::light() } else { Palette::dark() };
+        let p = self.solid(if light { Palette::light() } else { Palette::dark() });
         let mut d = Painter { scene: Scene::new(), origin: self.window_place(input.viewport), p, hover: self.hover, lit_amounts: self.lit_amounts(), zoom: self.zoom(), light };
         d.scene.push(Primitive::PushOpacity(self.open.value()));
         let pane = self.shell(&mut d, "Mods", crate::menu_controls::MODS_PAGE, "Search mods...", state.search_text());
@@ -1213,8 +1269,42 @@ impl GuiMenu {
         d.scene
     }
 
+    /// The open row's menu: Reset to default, and Unbind for a key.
+    fn draw_row_menu(&mut self, d: &mut Painter) {
+        let Some(menu) = self.row_menu.clone() else { return };
+        let p = d.p;
+        let [w, h] = window_px();
+        let dismiss = self.acts.len();
+        self.acts.push(Act::Dismiss);
+        d.region(Hit::Act(dismiss), Rect::new(0.0, 0.0, w, h));
+        let mut items = vec![("Reset to default", format!("{}_reset", menu.id), menu.changed)];
+        if menu.key {
+            items.push(("Unbind", format!("{}_unbind", menu.id), true));
+        }
+        let (card_w, item_h) = (px(170.0), px(30.0));
+        let card_h = items.len() as f32 * item_h + px(space::S * 2.0);
+        let card = Rect::new((menu.at.x + px(22.0) - card_w).clamp(px(space::S), w - card_w - px(space::S)), menu.at.y.min(h - card_h - px(space::S)), card_w, card_h);
+        d.rect(card, p.panel, Radii::all(px(RADII.sm)));
+        d.rect(card, p.raised, Radii::all(px(RADII.sm)));
+        d.ring(card, Radii::all(px(RADII.sm)), 0.5, d.veil(0.16));
+        for (i, (label, event, enabled)) in items.into_iter().enumerate() {
+            let r = Rect::new(card.x + px(space::XS), card.y + px(space::S) + i as f32 * item_h, card.w - px(space::XS * 2.0), item_h);
+            if enabled {
+                let n = self.acts.len();
+                self.acts.push(Act::Press(event));
+                let hit = Hit::Act(n);
+                d.rect(r, d.hot(hit, [0.0; 4], p.dim), Radii::all(px(RADII.xs)));
+                d.line(Rect::new(r.x + px(space::M), r.y, r.w, r.h), label, px(text::SMALL.size), p.text, Align::Start);
+                d.region(hit, r);
+            } else {
+                d.line(Rect::new(r.x + px(space::M), r.y, r.w, r.h), label, px(text::SMALL.size), d.veil(0.30), Align::Start);
+            }
+        }
+    }
+
     /// Runs one frame of a settings page.
     pub fn page_frame(&mut self, settings: &Settings, state: &PanelState, tab: usize, input: Input) -> (Scene, Vec<Action>) {
+        self.prefs = settings.menu_prefs.clone();
         self.scroll_step(&input, tab);
         self.search_focus(&input);
         let origin = window_origin(input.viewport);
@@ -1311,13 +1401,32 @@ impl GuiMenu {
             let routed = self.route(up);
             actions.extend(match up {
                 _ if routed.is_some() => routed.unwrap_or_default(),
-                Hit::Act(n) => match self.acts.get(n) {
-                    Some(Act::Toggle { id, on }) => vec![Action::EventValue(id.clone(), if *on { 0.0 } else { 1.0 })],
-                    Some(Act::Press(id)) => vec![Action::Event(id.clone())],
+                Hit::Act(n) => match self.acts.get(n).cloned() {
+                    Some(Act::Toggle { id, on }) => vec![Action::EventValue(id, if on { 0.0 } else { 1.0 })],
+                    Some(Act::Press(id)) => {
+                        self.row_menu = None;
+                        vec![Action::Event(id)]
+                    }
+                    Some(Act::RowMenu(menu)) => {
+                        self.row_menu = Some(menu);
+                        Vec::new()
+                    }
+                    Some(Act::Dismiss) => {
+                        self.row_menu = None;
+                        Vec::new()
+                    }
                     _ => Vec::new(),
                 },
                 other => mods_click(other, &[], &[], &[]),
             });
+        }
+        // A right click on a row opens its menu where the pointer is.
+        if input.secondary && self.row_menu.is_none() {
+            if let Some(at) = input.pointer.map(|p| Vec2::new(p.x - origin.x, p.y - origin.y)) {
+                if let Some(i) = self.row_rects.iter().position(|r| r.contains(at)) {
+                    self.row_menu = Some(RowMenu { at: Vec2::new(at.x + px(22.0), at.y), ..self.rows[i].clone() });
+                }
+            }
         }
     }
 
@@ -1369,7 +1478,7 @@ impl GuiMenu {
 
     fn build_page(&mut self, settings: &Settings, state: &PanelState, tab: usize, page: &menu_v2::PageView<'_>, input: Input) -> Scene {
         let light = settings.menu_light;
-        let p = if light { Palette::light() } else { Palette::dark() };
+        let p = self.solid(if light { Palette::light() } else { Palette::dark() });
         let mut d = Painter { scene: Scene::new(), origin: self.window_place(input.viewport), p, hover: self.hover, lit_amounts: self.lit_amounts(), zoom: self.zoom(), light };
         d.scene.push(Primitive::PushOpacity(self.open.value()));
         // An element page is titled with the element, by Vantage, with its Style and Layout pages as sub-tabs.
@@ -1377,6 +1486,9 @@ impl GuiMenu {
         let title = if sub_tabs && !page.element.is_empty() { page.element } else { page.title };
         let pane = self.shell(&mut d, title, tab, "Search options...", state.option_query());
         self.acts.clear();
+        self.rows.clear();
+        self.row_rects.clear();
+        self.pointer_local = input.pointer.map(|p| Vec2::new(p.x - d.origin.x, p.y - d.origin.y));
         self.binding = state.binding_id();
         let pane = if sub_tabs {
             let chip_h = px(28.0);
@@ -1439,7 +1551,7 @@ impl GuiMenu {
                 let h = if opt.help.is_some() { px(48.0) } else { px(40.0) };
                 let row = Rect::new(view.x, y, view.w, h);
                 if row.bottom() >= view.y && row.y <= view.bottom() {
-                    self.draw_row(&mut d, opt, row, input.dt);
+                    self.draw_row(&mut d, opt, row, input.dt, menu_v2::display(settings, state, opt.id) == menu_v2::Display::Shown);
                 }
                 y += h + gap;
             }
@@ -1454,6 +1566,7 @@ impl GuiMenu {
         if let Some(popup) = page.popup {
             self.draw_popup(&mut d, popup);
         }
+        self.draw_row_menu(&mut d);
         self.overlay(&mut d);
         d.scene.push(Primitive::PopOpacity);
         d.scene
@@ -1500,19 +1613,30 @@ impl GuiMenu {
     }
 
     /// One option as a row card: its name and help on the left, its control on the right.
-    fn draw_row(&mut self, d: &mut Painter, opt: &Opt<'_>, row: Rect, dt: f32) {
+    fn draw_row(&mut self, d: &mut Painter, opt: &Opt<'_>, row: Rect, dt: f32, enabled: bool) {
+        let (acts_before, regions_before, rows_before) = (self.acts.len(), d.scene.regions.len(), self.rows.len());
         let p = d.p;
         d.rect(row, p.raised, Radii::all(px(RADII.sm)));
-        let name_h = px(text::LABEL.size) * 1.5;
-        if let Some(help) = opt.help {
-            d.text(Rect::new(row.x + px(space::L), row.y + px(6.0), row.w * 0.55, name_h), opt.label, px(text::LABEL.size), p.text, Align::Start);
-            d.text(Rect::new(row.x + px(space::L), row.y + px(6.0) + name_h, row.w * 0.6, px(text::CAPTION.size) * 1.5), help, px(text::CAPTION.size), p.muted, Align::Start);
-        } else {
-            d.line(Rect::new(row.x + px(space::L), row.y, row.w * 0.55, row.h), opt.label, px(text::LABEL.size), p.text, Align::Start);
-        }
-        let right = row.right() - px(space::L);
-        let mid = row.y + row.h / 2.0;
         let real = opt.id.strip_prefix("choose_").unwrap_or(opt.id).to_owned();
+        // Every row has a menu of actions, opened by its dots (shown under the pointer) or a right click.
+        let menu = RowMenu { id: real.clone(), key: matches!(opt.kind, Kind::Keybind { .. }), changed: opt.changed, at: Vec2::default() };
+        let menu_on = !matches!(opt.kind, Kind::Info | Kind::Button { .. });
+        let mut right = row.right() - px(space::L);
+        if menu_on {
+            let dots = Rect::new(right - px(22.0), row.y + (row.h - px(22.0)) / 2.0, px(22.0), px(22.0));
+            let under = (self.prefs.more_actions && self.pointer_local.is_some_and(|p| row.contains(p))) || self.row_menu.as_ref().is_some_and(|m| m.id == real);
+            let n = self.acts.len();
+            self.acts.push(Act::RowMenu(RowMenu { at: Vec2::new(dots.x, dots.bottom()), ..menu.clone() }));
+            let hit = Hit::Act(n);
+            if under {
+                d.glyph(dots, Art::DotsVertical, px(18.0), d.hot(hit, p.muted, p.text));
+            }
+            d.region(hit, dots);
+            self.rows.push(menu);
+            self.row_rects.push(row);
+            right = dots.x - px(space::S);
+        }
+        let mid = row.y + row.h / 2.0;
         let mut control_left = right;
         match opt.kind {
             Kind::Toggle { on } => {
@@ -1614,6 +1738,24 @@ impl GuiMenu {
             let hit = Hit::Act(n);
             d.line(reset, "Reset", px(text::CAPTION.size), d.hot(hit, p.muted, p.text), Align::Centre);
             d.region(hit, reset);
+            control_left = reset.x;
+        }
+        // The name and its help take the room the control leaves, so a long one never runs under it.
+        let name_h = px(text::LABEL.size) * 1.5;
+        let room = (control_left - row.x - px(space::L) - px(space::M)).max(px(60.0));
+        if let Some(help) = opt.help {
+            d.text(Rect::new(row.x + px(space::L), row.y + px(6.0), room, name_h), opt.label, px(text::LABEL.size), p.text, Align::Start);
+            d.text(Rect::new(row.x + px(space::L), row.y + px(6.0) + name_h, room, px(text::CAPTION.size) * 1.5), help, px(text::CAPTION.size), p.muted, Align::Start);
+        } else {
+            d.line(Rect::new(row.x + px(space::L), row.y, room, row.h), opt.label, px(text::LABEL.size), p.text, Align::Start);
+        }
+        // A row that cannot be used is dimmed and takes no press.
+        if !enabled {
+            d.rect(row, [p.panel[0], p.panel[1], p.panel[2], 0.55], Radii::all(px(RADII.sm)));
+            self.acts.truncate(acts_before);
+            d.scene.regions.truncate(regions_before);
+            self.rows.truncate(rows_before);
+            self.row_rects.truncate(rows_before);
         }
     }
 }
@@ -1639,6 +1781,18 @@ fn mods_click(hit: Hit, cards: &[vantage_ui::mods::Card<'_>], order: &[usize], c
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_glow_follows_the_card_under_the_pointer_in_any_order() {
+        // Sorted or moved, the third place shows card 7: that card lights, not card 2.
+        let order = [4, 0, 7, 2];
+        for hit in [Hit::Card(2), Hit::Switch(2), Hit::Star(2), Hit::Hide(2)] {
+            assert_eq!(hovered_card(Some(hit), &order), Some(7));
+        }
+        assert_eq!(hovered_card(Some(Hit::Card(9)), &order), None);
+        assert_eq!(hovered_card(Some(Hit::Close), &order), None);
+        assert_eq!(hovered_card(None, &order), None);
+    }
 
     fn input(pointer: Option<Vec2>) -> Input {
         Input { pointer, viewport: [560.0, 360.0], dt: 0.016, ..Input::default() }
@@ -1723,6 +1877,65 @@ mod tests {
         menu.page_frame(&settings, &state, 3, Input { pressed: true, held: true, ..input(at) });
         let (_, actions) = menu.page_frame(&settings, &state, 3, input(at));
         assert!(matches!(actions.as_slice(), [Action::EventValue(_, v)] if *v == 1.0 || *v == 0.0), "{actions:?}");
+    }
+
+    #[test]
+    fn a_rows_dots_or_a_right_click_open_its_menu_and_a_click_outside_closes_it() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        state.event(&mut settings, "tab_3", 1.0);
+        let dots_centre = |menu: &mut GuiMenu, scene: &Scene| {
+            let n = menu.acts.iter().position(|a| matches!(a, Act::RowMenu(_))).expect("a row with a menu");
+            let r = scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(Hit::Act(n))).unwrap().rect;
+            Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0)
+        };
+        // The dots open it.
+        let mut menu = GuiMenu::default();
+        let (scene, _) = menu.page_frame(&settings, &state, 3, input(None));
+        let at = Some(dots_centre(&mut menu, &scene));
+        menu.page_frame(&settings, &state, 3, Input { pressed: true, held: true, ..input(at) });
+        menu.page_frame(&settings, &state, 3, input(at));
+        assert!(menu.row_menu.is_some());
+        let (scene, _) = menu.page_frame(&settings, &state, 3, input(at));
+        assert!(menu.acts.iter().any(|a| matches!(a, Act::Dismiss)), "{:?} {:?}", menu.row_menu, menu.acts.len());
+        // A press on the dismissing area closes it and sends nothing.
+        let dismiss = menu.acts.iter().position(|a| matches!(a, Act::Dismiss)).unwrap();
+        let area = scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(Hit::Act(dismiss))).unwrap().rect;
+        let outside = Some(Vec2::new(area.x + 2.0, area.y + 2.0));
+        menu.page_frame(&settings, &state, 3, Input { pressed: true, held: true, ..input(outside) });
+        let (_, actions) = menu.page_frame(&settings, &state, 3, input(outside));
+        assert!(actions.is_empty() && menu.row_menu.is_none());
+        // A right click on a row opens it too.
+        let mut menu = GuiMenu::default();
+        let (scene, _) = menu.page_frame(&settings, &state, 3, input(None));
+        let at = Some(dots_centre(&mut menu, &scene));
+        menu.page_frame(&settings, &state, 3, Input { secondary: true, ..input(at) });
+        assert!(menu.row_menu.is_some());
+    }
+
+    #[test]
+    fn animations_off_open_the_window_at_once_and_reduced_transparency_makes_it_solid() {
+        let mut settings = Settings::default();
+        let state = PanelState::default();
+        let mut slow = GuiMenu::default();
+        slow.page_frame(&settings, &state, 3, input(None));
+        assert!(slow.open.value() < 0.9, "the window eases in");
+        settings.menu_prefs.animations = false;
+        let mut now = GuiMenu::default();
+        now.page_frame(&settings, &state, 3, input(None));
+        assert!(now.open.value() > 0.99, "the window is open at once");
+        let first_fill = |settings: &Settings| {
+            let mut menu = GuiMenu::default();
+            let (scene, _) = menu.page_frame(settings, &state, 3, input(None));
+            scene.primitives.iter().find_map(|p| match p {
+                Primitive::Rect { fill: Fill::Solid(c), .. } => Some(c.a),
+                _ => None,
+            })
+        };
+        settings.menu_prefs.reduce_transparency = true;
+        assert_eq!(first_fill(&settings), Some(1.0));
+        settings.menu_prefs.reduce_transparency = false;
+        assert!(first_fill(&settings).is_some_and(|a| a < 1.0));
     }
 
     #[test]

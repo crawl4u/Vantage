@@ -147,19 +147,47 @@ pub fn gui_sidebar(tab: usize, virt: Option<usize>) -> Vec<(&'static str, Vec<Gu
     ]
 }
 
+/// Whether an option can be changed right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Display {
+    /// Drawn and usable.
+    Shown,
+    /// Drawn dimmed and not usable, because the switch it depends on is off.
+    Disabled,
+}
+
+/// Options that only matter while a switch is on: each is (option, the switch it depends on).
+const DEPENDS_ON: &[(&str, &str)] = &[
+    ("reach_highlight_color", "reach_highlight"),
+    ("sat_hunger", "sat_overlay"),
+    ("sat_potential", "sat_overlay"),
+    ("sat_inverse", "sat_overlay"),
+    ("sat_color", "sat_overlay"),
+    ("potion_color_name", "potion_formatted"),
+    ("potion_color_info", "potion_formatted"),
+];
+
+/// Whether option `id` is usable, from the switch it depends on.
+#[must_use]
+pub fn display(settings: &Settings, state: &PanelState, id: &str) -> Display {
+    let id = id.strip_prefix("choose_").unwrap_or(id);
+    let Some((_, parent)) = DEPENDS_ON.iter().find(|(child, _)| *child == id) else { return Display::Shown };
+    if matches!(crate::panel::value(settings, state, parent), Value::Toggle(false)) { Display::Disabled } else { Display::Shown }
+}
+
 /// A page the toolkit draws that no tab backs (Keybinds and Preferences split the General tab's groups).
 pub fn with_virtual<R>(settings: &Settings, state: &PanelState, page: usize, f: &mut dyn FnMut(&PageView<'_>) -> R) -> R {
     if page == KEYBINDS || page == PREFERENCES {
         let prefs = page == PREFERENCES;
         return with_page(settings, state, KEYBINDS_PAGE, &mut |view| {
             if !prefs {
-                let kept: Vec<Group<'_>> = view.groups.iter().copied().filter(|g| g.title != APPEARANCE).collect();
+                let kept: Vec<Group<'_>> = view.groups.iter().copied().filter(|g| g.title != APPEARANCE && g.title != MENU_SECTION).collect();
                 return f(&PageView { title: "Keybinds", groups: &kept, popup: view.popup, picker: view.picker, element: "", has_text: view.has_text });
             }
             // Preferences: how the menu and the client behave, from the General page's own sections and the menu blur's
             // look, which every player sets once.
             with_page(settings, state, MENU_BLUR_PAGE, &mut |blur| {
-                let general = view.groups.iter().copied().filter(|g| g.title == "General");
+                let general = view.groups.iter().copied().filter(|g| g.title == "General" || g.title == MENU_SECTION);
                 let kept: Vec<Group<'_>> = general.chain(blur.groups.iter().copied().filter(|g| !g.options.is_empty())).collect();
                 f(&PageView { title: "Preferences", groups: &kept, popup: view.popup, picker: view.picker, element: "", has_text: view.has_text })
             })
@@ -737,6 +765,7 @@ fn rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Setting
         .into_iter()
         .chain(rows_of(settings, state, defaults, tab))
         .chain((tab == KEYBINDS_PAGE).then(|| appearance_row(settings, state, defaults)))
+        .chain((tab == KEYBINDS_PAGE).then(|| preference_rows(settings, state, defaults)).into_iter().flatten())
         .chain((tab == KEYBINDS_PAGE).then(|| keybind_rows(settings, state, defaults)).into_iter().flatten())
         .collect()
 }
@@ -755,9 +784,28 @@ fn appearance_row<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &
 /// The section of the General page that holds it.
 const APPEARANCE: &str = "Appearance";
 
+/// The General page's menu preferences, in their own section.
+const MENU_SECTION: &str = "Menu";
+
+/// A row for each of the menu's own preferences.
+fn preference_rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Settings) -> Vec<Row<'a>> {
+    crate::menu_prefs::PREFS
+        .iter()
+        .map(|&(id, label, _)| {
+            let value = crate::panel::value(settings, state, id);
+            let changed = !same(&value, &crate::panel::value(defaults, state, id));
+            Row { id, label, value, changed, section: Some(MENU_SECTION) }
+        })
+        .collect()
+}
+
 /// The menu's colours: the light palette when the setting asks for it.
-fn palette(settings: &Settings) -> Palette {
-    if settings.menu_light { Palette::light() } else { Palette::dark() }
+pub(crate) fn palette(settings: &Settings) -> Palette {
+    let mut p = if settings.menu_light { Palette::light() } else { Palette::dark() };
+    if settings.menu_prefs.reduce_transparency {
+        p.panel[3] = 1.0;
+    }
+    p
 }
 
 /// The Menu blur page, whose look settings Preferences lists.
@@ -1134,6 +1182,35 @@ fn backdrop(settings: &Settings) -> Backdrop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_option_is_disabled_while_the_switch_it_depends_on_is_off() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        for (child, parent) in DEPENDS_ON {
+            assert!(!matches!(crate::panel::value(&settings, &state, parent), Value::Key(_) | Value::Text(_)), "{parent} is a switch");
+            assert!(!matches!(crate::panel::value(&settings, &state, child), Value::Button(_)), "{child} is an option");
+        }
+        let off = (settings.reach_highlight, display(&settings, &state, "reach_highlight_color"));
+        assert_eq!(off.1 == Display::Disabled, !off.0);
+        let flip = if settings.reach_highlight { 0.0 } else { 1.0 };
+        state.event(&mut settings, "reach_highlight", flip);
+        assert_eq!(display(&settings, &state, "reach_highlight_color") == Display::Disabled, !settings.reach_highlight);
+        assert_eq!(display(&settings, &state, "choose_reach_highlight_color") == Display::Disabled, !settings.reach_highlight);
+        assert_eq!(display(&settings, &state, "hud_fps"), Display::Shown);
+    }
+
+    #[test]
+    fn preferences_list_the_menus_own_switches_and_keybinds_do_not() {
+        let settings = Settings::default();
+        let state = PanelState::default();
+        let ids = |page: usize| with_virtual(&settings, &state, page, &mut |view| view.groups.iter().flat_map(|g| g.options.iter().map(|o| o.id.to_owned())).collect::<Vec<_>>());
+        let (prefs, keys) = (ids(PREFERENCES), ids(KEYBINDS));
+        for (id, _, _) in crate::menu_prefs::PREFS {
+            assert!(prefs.iter().any(|p| p == id), "{id} is on Preferences");
+            assert!(!keys.iter().any(|p| p == id), "{id} is not on Keybinds");
+        }
+    }
 
     #[test]
     fn a_scene_page_keeps_escape_from_closing_the_menu_while_a_key_is_bound() {

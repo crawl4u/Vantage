@@ -16,7 +16,7 @@ pub enum Kind {
 
 pub const TABS: [&str; 27] = ["Elements", "Layout", "Style", "Chunk borders", "Zoom", "Crosshair", "General", "Config", "Credits", "Hitboxes", "Hit color", "Time changer", "Weather changer", "Nametags", "Hurt camera", "Damage indicator", "Menu blur", "Waypoints", "Waypoint settings", "CPS limiter", "Block outline", "Markers", "Text hotkey", "Hive", "Perspective", "Glass", "Sharing"];
 
-pub const CONTROLS: [(Kind, &str, &str); 914] = [
+pub const CONTROLS: [(Kind, &str, &str); 917] = [
     (Kind::Button, "tab_0", "Elements"),
     (Kind::Button, "tab_1", "Layout"),
     (Kind::Button, "tab_2", "Style"),
@@ -932,6 +932,9 @@ pub const CONTROLS: [(Kind, &str, &str); 914] = [
     (Kind::Choice, "armor_low", "Low"),
     // Not on any baked page: the redesigned General page lists it.
     (Kind::Toggle, "menu_light", "Light theme"),
+    (Kind::Toggle, "pref_more_actions", "Show more actions button"),
+    (Kind::Toggle, "pref_animations", "Animations"),
+    (Kind::Toggle, "pref_reduce_transparency", "Reduce transparency"),
 ];
 
 /// Each document's controls: the global index (into `CONTROLS`) of each of its page-local controls. A document

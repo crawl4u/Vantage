@@ -987,7 +987,7 @@ impl GuiMenu {
                     if row.bottom() >= body.y && row.y <= body.bottom() {
                         // A row is drawn inside its own clip: one cut off by the dock's edge drops whole.
                         d.scene.push(Primitive::PushClip { rect: d.at(row), radii: Radii::default() });
-                        self.draw_row(d, opt, row, dt);
+                        self.draw_row(d, opt, row, dt, true);
                         d.scene.push(Primitive::PopClip);
                     }
                     *y += h + gap;

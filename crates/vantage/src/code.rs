@@ -715,6 +715,7 @@ pub fn put_options(w: &mut Writer, s: &Settings) {
         hud_groups: _,
         new_menu: _,
         menu_light: _,
+        menu_prefs: _,
         cps_mode,
         // These came after the first codes were shared: `put_extras` writes them after the elements.
         speed_unit: _,

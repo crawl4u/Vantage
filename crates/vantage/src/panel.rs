@@ -1152,6 +1152,12 @@ impl PanelState {
         if let Some(real) = id.strip_suffix("_reset").filter(|real| !real.is_empty() && CONTROLS.iter().any(|c| c.1 == *real)) {
             return self.restore(settings, real);
         }
+        // A key row's menu unbinds it.
+        if let Some(bind) = id.strip_suffix("_unbind").and_then(Bind::from_id) {
+            self.capturing = None;
+            bind.assign(settings, "");
+            return Effect { save: true, republish: true, rebind: true };
+        }
         // The Waypoints page: its fields open their editor on a press, its buttons act on the list.
         if id.starts_with("wp_") {
             if matches!(id, "wp_name" | "wp_x" | "wp_y" | "wp_z" | "wp_group") {
@@ -1787,6 +1793,7 @@ impl PanelState {
             "item_delay_fix" => settings.item_delay_fix = on,
             "guides" => settings.show_guides = on,
             "menu_light" => settings.menu_light = on,
+            _ if settings.menu_prefs.set(id, on) => {}
             "show_mouse" => settings.show_mouse = on,
             "show_space" => settings.show_space = on,
             "cps_mode" => settings.cps_mode = CpsMode::from_index(index),
@@ -2224,6 +2231,7 @@ pub(crate) fn value<'a>(s: &'a Settings, state: &'a PanelState, id: &str) -> Val
         "item_delay_fix" => Value::Toggle(s.item_delay_fix),
         "guides" => Value::Toggle(s.show_guides),
         "menu_light" => Value::Toggle(s.menu_light),
+        _ if s.menu_prefs.get(id).is_some() => Value::Toggle(s.menu_prefs.get(id).unwrap_or(false)),
         // The Config page; a button with no text yet keeps its generated label.
         "cfg_out" => Value::Text(&state.setups.code),
         "cfg_in" => Value::Text(""),
@@ -2958,6 +2966,18 @@ mod tests {
         settings.zoom.set_key(ZoomKey::StepIn, "KeyJ");
         state.event(&mut settings, "zoom_step_in_reset", 1.0);
         assert_eq!(settings.zoom.keys.step_in, Settings::default().zoom.keys.step_in);
+    }
+
+    #[test]
+    fn a_key_rows_menu_can_unbind_it() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        settings.set_key("hud_fps", "KeyB");
+        assert!(state.event(&mut settings, "key_hud_fps_unbind", 1.0).rebind);
+        assert_eq!(settings.key("hud_fps"), "");
+        settings.menu_key = "KeyG".into();
+        state.event(&mut settings, "menu_key_unbind", 1.0);
+        assert_eq!(settings.menu_key, "ShiftRight", "an empty menu key falls back to its default");
     }
 
     #[test]
