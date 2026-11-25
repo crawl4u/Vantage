@@ -891,6 +891,12 @@ impl GuiMenu {
         }
     }
 
+    /// Whether a slider is being dragged.
+    #[must_use]
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
     /// Whether a text field has the keyboard, so the text keys must be reserved for the menu.
     #[must_use]
     pub fn wants_text(&self) -> bool {
@@ -1358,7 +1364,10 @@ impl GuiMenu {
         let square_y = 52.0;
         let hue_y = square_y + SQUARE_H + 18.0;
         let opacity_y = hue_y + BAR + 16.0;
-        let colour_y = if picker.opacity.is_some() { opacity_y + 22.0 + BAR + 18.0 } else { opacity_y };
+        let chroma_y = if picker.opacity.is_some() { opacity_y + 22.0 + BAR + 18.0 } else { opacity_y };
+        // Chroma, when the colour can have it: a switch, and its speed while it is on.
+        let chroma_h = picker.chroma.map_or(0.0, |c| if c.on { 74.0 } else { 40.0 });
+        let colour_y = chroma_y + chroma_h;
         let swatch_y = colour_y + 36.0 + 16.0;
         let height = swatch_y + swatch_rows as f32 * (SWATCH[1] + GAP) + 14.0 + 26.0 + PAD;
         let card = Rect::new((w - px(WIDTH)) / 2.0, ((h - px(height)) / 2.0).max(px(space::S)), px(WIDTH), px(height));
@@ -1454,6 +1463,38 @@ impl GuiMenu {
             self.acts.push(Act::Slider { id: pk::OPACITY.to_owned(), track: strip, min: 0.0, max: 100.0, step: 1.0 });
             d.region(Hit::Act(n), strip_hit(opacity_y + 30.0));
             handle(d, Vec2::new(strip.x + strip.w * opacity as f32 / 100.0, strip.y + strip.h / 2.0), px(16.0), Some(rgb4(now, 1.0)));
+        }
+
+        // Chroma: the colour cycles through the rainbow, at the speed set under it.
+        if let Some(chroma) = picker.chroma {
+            d.line(at(PAD, chroma_y, 120.0, 28.0), "Chroma", px(text::SMALL.size), p.text, Align::Start);
+            let (tw, th) = (px(40.0), px(22.0));
+            let track = at(WIDTH - PAD - 40.0, chroma_y + 3.0, 40.0, 22.0);
+            let spring = self.knobs.entry("picker_chroma".to_owned()).or_insert_with(|| Spring::new(if chroma.on { 1.0 } else { 0.0 }, 26.0));
+            spring.set_target(if chroma.on { 1.0 } else { 0.0 });
+            spring.step(0.016);
+            let t = spring.value();
+            let fill = color(p.dim).mix(color(p.accent), t);
+            let rect = d.at(track);
+            d.scene.push(Primitive::Rect { rect, fill: Fill::Solid(fill), radii: Radii::all(th / 2.0), border: None, shadow: None });
+            let knob = px(16.0);
+            d.rect(Rect::new(track.x + px(3.0) + (tw - knob - px(6.0)) * t, track.y + (th - knob) / 2.0, knob, knob), p.highlight, Radii::all(knob / 2.0));
+            d.line(Rect::new(track.x - px(38.0), track.y, px(34.0), th), if chroma.on { "On" } else { "Off" }, px(text::CAPTION.size), p.muted, Align::End);
+            let n = self.acts.len();
+            self.acts.push(Act::Toggle { id: "chroma_on".to_owned(), on: chroma.on });
+            d.region(Hit::Act(n), Rect::new(track.x - px(40.0), track.y - px(4.0), tw + px(40.0), th + px(8.0)));
+            if chroma.on {
+                d.line(at(PAD, chroma_y + 36.0, 80.0, 28.0), "Speed", px(text::SMALL.size), p.muted, Align::Start);
+                let bar = at(PAD + 70.0, chroma_y + 48.0, INNER - 70.0, 4.0);
+                let frac = if chroma.max > chroma.min { ((chroma.speed - chroma.min) / (chroma.max - chroma.min)).clamp(0.0, 1.0) } else { 0.0 };
+                d.rect(bar, p.dim, Radii::all(px(2.0)));
+                d.rect(Rect::new(bar.x, bar.y, bar.w * frac, bar.h), p.accent, Radii::all(px(2.0)));
+                let n = self.acts.len();
+                self.acts.push(Act::Slider { id: "chroma_speed".to_owned(), track: bar, min: chroma.min, max: chroma.max, step: chroma.step });
+                d.region(Hit::Act(n), Rect::new(bar.x - px(6.0), bar.y - px(10.0), bar.w + px(12.0), bar.h + px(20.0)));
+                let k = px(14.0);
+                d.rect(Rect::new(bar.x + bar.w * frac - k / 2.0, bar.y + bar.h / 2.0 - k / 2.0, k, k), p.highlight, Radii::all(k / 2.0));
+            }
         }
 
         // The colour, its hex field and Save.
@@ -1586,7 +1627,17 @@ impl GuiMenu {
         let separate = settings.menu_prefs.separate_controls;
         let label = "Separate controls";
         let sw = label.chars().count() as f32 * px(text::SMALL.size) * 0.6 + px(28.0);
-        let chip = Rect::new(r.x - px(space::XS) - sw, top, sw, chip_h);
+        // Opening the folder the profiles are kept in.
+        let folder = "Open folder";
+        let fw = folder.chars().count() as f32 * px(text::SMALL.size) * 0.6 + px(28.0);
+        let open = Rect::new(r.x - px(space::XS) - fw, top, fw, chip_h);
+        let at = self.acts.len();
+        self.acts.push(Act::Press("prof_open".to_owned()));
+        let hit = Hit::Act(at);
+        d.rect(open, d.hot(hit, p.raised, p.dim), Radii::all(px(RADII.xs)));
+        d.line(open, folder, px(text::SMALL.size), p.text, Align::Centre);
+        d.region(hit, open);
+        let chip = Rect::new(open.x - px(space::XS) - sw, top, sw, chip_h);
         let at = self.acts.len();
         self.acts.push(Act::Press("prof_controls".to_owned()));
         let hit = Hit::Act(at);
@@ -2066,7 +2117,7 @@ impl GuiMenu {
             if amount <= 0.004 {
                 continue;
             }
-            let row_h = |opt: &Opt<'_>| if opt.help.is_some() { px(48.0) } else { px(40.0) };
+            let row_h = |opt: &Opt<'_>| if matches!(opt.kind, Kind::Info) { px(30.0) } else if opt.help.is_some() { px(48.0) } else { px(40.0) };
             let total: f32 = group.options.iter().map(|opt| row_h(opt) + gap).sum();
             let (start, sliding) = (y, amount < 0.996);
             if sliding {
@@ -2157,7 +2208,10 @@ impl GuiMenu {
     fn draw_row(&mut self, d: &mut Painter, opt: &Opt<'_>, row: Rect, dt: f32, enabled: bool) {
         let (acts_before, regions_before, rows_before) = (self.acts.len(), d.scene.regions.len(), self.rows.len());
         let p = d.p;
-        d.rect(row, p.raised, Radii::all(px(RADII.sm)));
+        // A note is plain text on the page; every other row is a card.
+        if !matches!(opt.kind, Kind::Info) {
+            d.rect(row, p.raised, Radii::all(px(RADII.sm)));
+        }
         let real = opt.id.strip_prefix("choose_").unwrap_or(opt.id).to_owned();
         // Every row has a menu of actions, opened by its dots (shown under the pointer) or a right click.
         let menu = RowMenu { id: real.clone(), key: matches!(opt.kind, Kind::Keybind { .. }), changed: opt.changed, at: Vec2::default() };
@@ -2547,6 +2601,40 @@ mod tests {
     }
 
     #[test]
+    fn the_text_colour_picker_offers_chroma_and_the_style_page_no_longer_lists_it() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        state.event(&mut settings, "tab_2", 1.0);
+        let page_ids = |settings: &Settings, state: &PanelState| menu_v2::with_page(settings, state, 2, &mut |v| v.groups.iter().flat_map(|g| g.options.iter().map(|o| o.id.to_owned())).collect::<Vec<_>>());
+        assert!(!page_ids(&settings, &state).iter().any(|id| id.starts_with("chroma")), "chroma is in the picker");
+        state.event(&mut settings, "choose_text_color", 1.0);
+        state.event(&mut settings, &format!("pick_{}", crate::config::CUSTOM_ROW), 1.0);
+        let mut menu = GuiMenu::default();
+        for _ in 0..120 {
+            menu.page_frame(&settings, &state, 2, input(None));
+        }
+        menu.page_frame(&settings, &state, 2, input(None));
+        assert!(menu.acts.iter().any(|a| matches!(a, Act::Toggle { id, on: false } if id == "chroma_on")), "the picker has the chroma switch");
+        assert!(!menu.acts.iter().any(|a| matches!(a, Act::Slider { id, .. } if id == "chroma_speed")), "and its speed only while it is on");
+        state.event(&mut settings, "chroma_on", 1.0);
+        for _ in 0..3 {
+            menu.page_frame(&settings, &state, 2, input(None));
+        }
+        assert!(menu.acts.iter().any(|a| matches!(a, Act::Toggle { id, on: true } if id == "chroma_on")));
+        assert!(menu.acts.iter().any(|a| matches!(a, Act::Slider { id, .. } if id == "chroma_speed")));
+        // Another colour has no chroma.
+        let mut other = PanelState::default();
+        other.event(&mut settings, "tab_2", 1.0);
+        other.event(&mut settings, "choose_bg_color", 1.0);
+        other.event(&mut settings, &format!("pick_{}", crate::config::CUSTOM_ROW), 1.0);
+        let mut menu = GuiMenu::default();
+        for _ in 0..120 {
+            menu.page_frame(&settings, &other, 2, input(None));
+        }
+        assert!(!menu.acts.iter().any(|a| matches!(a, Act::Toggle { id, .. } if id == "chroma_on")));
+    }
+
+    #[test]
     fn a_preset_picked_in_the_picker_is_kept_by_apply() {
         let mut settings = Settings::default();
         let mut state = PanelState::default();
@@ -2646,6 +2734,57 @@ mod tests {
             last = last.max(r.bottom());
         }
         assert!(last <= bell.bottom() - bell.h, "the last entry ends at {last}, above the player at {}", bell.y);
+    }
+
+    #[test]
+    fn a_slider_follows_the_pointer_while_the_button_is_held() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        state.event(&mut settings, "tab_16", 1.0);
+        let mut menu = GuiMenu::default();
+        for _ in 0..120 {
+            menu.page_frame(&settings, &state, 16, input(None));
+        }
+        let (scene, _) = menu.page_frame(&settings, &state, 16, input(None));
+        let n = menu.acts.iter().position(|a| matches!(a, Act::Slider { .. })).expect("a slider");
+        let track = scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(Hit::Act(n))).unwrap().rect;
+        let y = track.y + track.h / 2.0;
+        let mut sent = Vec::new();
+        let mut at = |x: f32, pressed: bool| {
+            let (_, actions) = menu.page_frame(&settings, &state, 16, Input { pressed, held: true, ..input(Some(Vec2::new(x, y))) });
+            sent.extend(actions);
+        };
+        at(track.x + track.w * 0.2, true);
+        at(track.x + track.w * 0.4, false);
+        at(track.x + track.w * 0.6, false);
+        at(track.x + track.w * 0.8, false);
+        let values: Vec<f32> = sent.iter().filter_map(|a| match a { Action::EventValue(_, v) => Some(*v), _ => None }).collect();
+        assert!(values.len() >= 3, "a drag sends a value for each place the pointer reaches: {values:?}");
+        assert!(values.windows(2).all(|w| w[1] >= w[0]), "and they rise as the pointer moves right: {values:?}");
+    }
+
+    #[test]
+    fn a_profile_can_be_renamed_by_typing_in_its_card() {
+        let (settings, state, mut menu) = profiles_page();
+        let (scene, _) = menu.page_frame(&settings, &state, 6, input(None));
+        let n = menu.acts.iter().position(|a| matches!(a, Act::CardMenu(m) if m.slot == 1)).unwrap();
+        let r = scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(Hit::Act(n))).unwrap().rect;
+        let dots = Some(Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0));
+        menu.page_frame(&settings, &state, 6, Input { pressed: true, held: true, ..input(dots) });
+        menu.page_frame(&settings, &state, 6, input(dots));
+        let (scene, _) = menu.page_frame(&settings, &state, 6, input(dots));
+        let at = press_of(&mut menu, &scene, "prof_rename_go_1").unwrap();
+        menu.page_frame(&settings, &state, 6, Input { pressed: true, held: true, ..input(Some(at)) });
+        menu.page_frame(&settings, &state, 6, input(Some(at)));
+        // Typing goes to the card's field and Enter hands the name to the settings.
+        let keys = |names: &[&str]| typed_from_keys(&names.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(), false);
+        let mut sent = Vec::new();
+        for names in [&["Backspace"][..], &["KeyX"][..], &["Enter"][..]] {
+            let (_, actions) = menu.page_frame(&settings, &state, 6, Input { typed: keys(names), ..input(None) });
+            sent.extend(actions);
+        }
+        let texts: Vec<_> = sent.iter().filter_map(|a| match a { Action::Text { id, text, submit } => Some((id.as_str(), text.as_str(), *submit)), _ => None }).collect();
+        assert!(texts.iter().any(|(id, text, submit)| *id == "prof_rename_1" && *text == "Scrimx" && *submit), "{texts:?}");
     }
 
     #[test]

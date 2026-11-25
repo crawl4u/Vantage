@@ -514,6 +514,12 @@ impl PanelState {
         Some((Self::label_of(id), self.hsv, opacity, edit.text.as_str()))
     }
 
+    /// The id of the setting whose colour the picker is editing.
+    #[must_use]
+    pub fn picker_target(&self) -> Option<&str> {
+        self.edit.as_ref()?.id.strip_prefix("hex:")
+    }
+
     /// Whether the hex colour editor is open (its native field sends text events).
     pub fn hex_open(&self) -> bool {
         self.edit.as_ref().is_some_and(|e| e.id.starts_with("hex:"))
@@ -1394,6 +1400,12 @@ impl PanelState {
         let count = self.profiles.len();
         let index_of = |prefix: &str| id.strip_prefix(prefix).and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < count);
         let mut effect = Effect { republish: true, ..Effect::default() };
+        if id == "prof_open" {
+            if let Err(error) = crate::host::settings::profile_open_folder() {
+                self.toast(&format!("The profiles folder could not be opened: {error}"));
+            }
+            return Some(effect);
+        }
         if id == "prof_controls" {
             settings.menu_prefs.separate_controls = !settings.menu_prefs.separate_controls;
             effect.save = true;

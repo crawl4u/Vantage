@@ -869,6 +869,17 @@ pub mod settings {
             let _ = (from, to);
             Err("not available in the native client yet".to_owned())
         }
+        /// Opens the folder that holds the profiles in the system's file browser.
+        fn profile_open_folder(&mut self) -> Result<(), String> {
+            Err("not available in the native client yet".to_owned())
+        }
+    }
+
+    pub fn profile_open_folder() -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { Err("profile folders are not available here".to_owned()) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::profile_open_folder(host)) }
     }
 
     /// The profile folders exist only where Vantage runs natively: the sandboxed build has no files.

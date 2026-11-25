@@ -204,7 +204,8 @@ impl CustomRenderer for SceneRenderer<'_> {
         // The scene is in the panel's units; one unit is this many logical pixels.
         let scale = canvas.px();
         // Edges fade over about one screen pixel, so shapes stay crisp at any scale.
-        tess::set_feather(1.0 / scale.max(1e-3));
+        // A little over a pixel, so curves and diagonals blend instead of stepping.
+        tess::set_feather(1.4 / scale.max(1e-3));
         let base_clip = canvas.clip().unwrap_or(canvas.screen());
         let mut clips = ClipStack::new(base_clip);
         let mut fades = vec![1.0_f32];

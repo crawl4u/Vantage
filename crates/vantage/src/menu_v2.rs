@@ -490,7 +490,7 @@ fn waypoints_view<'a, R>(settings: &'a Settings, state: &'a PanelState, f: &mut 
         _ => None,
     });
     // A waypoint's colour picker is drawn in the page too.
-    let picker = state.picker_view().map(|(title, hsv, opacity, hex)| picker_data(settings, title, hsv, opacity, hex, u32::from_str_radix(hex, 16).unwrap_or(0)));
+    let picker = state.picker_view().map(|(title, hsv, opacity, hex)| picker_data(settings, title, hsv, opacity, hex, u32::from_str_radix(hex, 16).unwrap_or(0), None));
     f(&PageView { title: "Waypoints", groups: &shown, popup: open.as_ref(), picker: picker.as_ref(), element: "", has_text: true })
 }
 
@@ -498,23 +498,19 @@ fn waypoints_view<'a, R>(settings: &'a Settings, state: &'a PanelState, f: &mut 
 const CREDITS_PAGE: usize = 8;
 
 /// The credits, as sections of lines. The licence notices and attributions are kept as the project states them.
-/// The longest line a credit row holds before the row clips it.
-const CREDIT_LINE: usize = 44;
-const CREDITS: [(&str, &[&str]); 5] = [
-    ("Vantage", &["Made by Crawl.", "HUD elements and world tools, each placed", "and styled on its own."]),
+/// The longest credit line one row holds.
+const CREDIT_LINE: usize = 100;
+const CREDITS: [(&str, &[&str]); 3] = [
+    ("Vantage", &["Made by Crawl, with Claude AI.", "HUD elements, world tools and screen effects, each placed and styled on its own."]),
     (
         "Based on",
         &[
-            "Technic Tweaks and Keystrokes by Emil Chill",
-            "(MIT licence), and Zoomify by isXander,",
-            "ported by Emil Chill (LGPL-3.0-or-later).",
-            "Many thanks to Emil Chill for the original",
-            "mods and menu kit.",
+            "Technic Tweaks by Emil Chill (MIT licence).",
+            "Zoomify by isXander, ported by Emil Chill (LGPL-3.0-or-later).",
+            "Many thanks to Emil Chill for the original mods and menu kit.",
         ],
     ),
-    ("Built with", &["Claude AI, with Emil Chill's original work,", "for Cinnabar."]),
-    ("Inspired by", &["Lunar Client's HUD look and Crosshair.", "Vantage is not affiliated with Lunar Client."]),
-    ("Platform", &["Cinnabar, with Mods Core for its mod list", "and menu hand-over."]),
+    ("Inspired by", &["OneClient and Polyfrost: the menu, the HUD editor and the profiles.", "Vantage is not affiliated with OneClient or Polyfrost."]),
 ];
 
 /// Builds the Credits page and hands it to `f`.
@@ -691,16 +687,31 @@ fn option_owners(state: &PanelState) -> std::collections::HashMap<&'static str, 
     owners
 }
 
-/// The section of keybinds no rebuilt page lists; it is split in several, each opened on its own, so the
-/// page stays within the host's size limit.
-const OTHER_KEYS: &str = "Other keys";
-const OTHER_KEY_SECTIONS: [&str; 10] = [
-    "Other keys 1", "Other keys 2", "Other keys 3", "Other keys 4", "Other keys 5", "Other keys 6", "Other keys 7", "Other keys 8", "Other keys 9", "Other keys 10",
-];
-/// How many keybinds one of those sections holds.
-const OTHER_KEYS_PER_SECTION: usize = 10;
+/// The sections of keybinds no rebuilt page lists, in the order the Keybinds page shows them.
+const KEY_CATEGORIES: [&str; 10] = ["Menu and zoom", "HUD elements", "World overlays", "Visuals", "Movement and combat", "Waypoints and markers", "Camera", "Chat and servers", "Stopwatch", "More keys"];
 
-/// Every keybind the menu has that the page does not already list: one row each, grouped by the page that owns it.
+/// The section of a keybind that no rebuilt page lists, by what its mod does.
+fn key_category(id: &str) -> &'static str {
+    const OVERLAYS: [&str; 9] = ["key_borders", "key_subchunks", "key_slime_chunks", "key_guardians", "key_lights", "key_blaze", "key_hitboxes", "key_gp_bo_on", "key_gp_tnt_on"];
+    const VISUALS: [&str; 10] = ["key_ch_on", "key_fullbright", "key_gp_time_on", "key_gp_weather_on", "key_gp_nametags", "key_gp_hit_on", "key_gp_blur_on", "key_gp_dmg_on", "key_gp_no_hurt_cam", "key_gp_glass_on"];
+    const MOVEMENT: [&str; 8] = ["key_gp_toggle_sprint", "key_gp_toggle_sneak", "key_gp_always_sprint", "key_gp_cursor_center", "key_item_delay_fix", "key_gp_nocam_on", "key_gp_noswing_on", "key_gp_cpslim_on"];
+    const WAYPOINTS: [&str; 2] = ["key_gp_wp_on", "key_gp_wp_hidden"];
+    match id {
+        _ if id.starts_with("key_hud_") || id == "key_waila_details" => KEY_CATEGORIES[1],
+        _ if OVERLAYS.contains(&id) => KEY_CATEGORIES[2],
+        _ if VISUALS.contains(&id) => KEY_CATEGORIES[3],
+        _ if MOVEMENT.contains(&id) => KEY_CATEGORIES[4],
+        _ if WAYPOINTS.contains(&id) || id.starts_with("key_wp_") || id.starts_with("key_mk_") || id == "key_gp_mk_on" => KEY_CATEGORIES[5],
+        _ if id.starts_with("key_persp_") || id == "key_gp_persp_on" => KEY_CATEGORIES[6],
+        _ if id.starts_with("key_th_") || id.starts_with("key_hive_") || id == "key_gp_th_on" || id == "key_gp_hive_on" => KEY_CATEGORIES[7],
+        _ if id.starts_with("key_sw_") => KEY_CATEGORIES[8],
+        _ if id == "menu_key" || id.starts_with("zoom_") => KEY_CATEGORIES[0],
+        _ => KEY_CATEGORIES[9],
+    }
+}
+
+/// Every keybind the menu has that the page does not already list: one row each, grouped by the page that owns it, or else by
+/// what its mod does.
 fn keybind_rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Settings) -> Vec<Row<'a>> {
     let listed: Vec<&str> = rows_of(settings, state, defaults, KEYBINDS_PAGE).map(|row| row.id).collect();
     let owners = option_owners(state);
@@ -710,19 +721,18 @@ fn keybind_rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a
         .map(|&(_, id, label)| {
             let value = crate::panel::value(settings, state, id);
             let changed = !same(&value, &crate::panel::value(defaults, state, id));
-            Row { id, label, value, changed, section: Some(owners.get(id).copied().unwrap_or(OTHER_KEYS)) }
+            Row { id, label, value, changed, section: Some(owners.get(id).copied().unwrap_or_else(|| key_category(id))) }
         })
         .collect();
-    // Rows of one owner sit together, owners in page order and the catch-all last.
+    // Rows of one owner sit together, owners in page order and then the categories in theirs.
     let order = |row: &Row<'_>| match row.section {
-        Some(name) if name != OTHER_KEYS => TABS.iter().position(|t| *t == name).unwrap_or(usize::MAX - 1),
-        _ => usize::MAX,
+        Some(name) => match KEY_CATEGORIES.iter().position(|c| *c == name) {
+            Some(at) => TABS.len() + at,
+            None => TABS.iter().position(|t| *t == name).unwrap_or(usize::MAX - 1),
+        },
+        None => usize::MAX,
     };
     rows.sort_by_key(order);
-    for (others, row) in rows.iter_mut().filter(|row| row.section == Some(OTHER_KEYS)).enumerate() {
-        let part = (others / OTHER_KEYS_PER_SECTION).min(OTHER_KEY_SECTIONS.len() - 1);
-        row.section = Some(OTHER_KEY_SECTIONS[part]);
-    }
     rows
 }
 
@@ -853,6 +863,8 @@ pub fn with_page<R>(settings: &Settings, state: &PanelState, tab: usize, f: &mut
         all.retain(|row| crate::element_options::applies(element, row.id));
     }
     if tab == 2 {
+        // Chroma lives in the colour picker, under the text colour.
+        all.retain(|row| !matches!(row.id, "chroma_on" | "chroma_speed" | "chroma_type"));
         // What is particular to the element comes first, in a section of its own.
         let common: Vec<&str> = referenced(2).into_iter().map(|i| CONTROLS[i].1).collect();
         let (mut own, rest): (Vec<Row<'_>>, Vec<Row<'_>>) = all.into_iter().partition(|row| !common.contains(&row.id) && !matches!(row.id, "brackets" | "reverse"));
@@ -940,7 +952,7 @@ pub fn with_page<R>(settings: &Settings, state: &PanelState, tab: usize, f: &mut
     let view = state.picker_view();
     let picker = view.map(|(title, hsv, opacity, hex)| {
         let rgb = u32::from_str_radix(hex, 16).unwrap_or(0);
-        crate::menu_v2::picker_data(settings, title, hsv, opacity, hex, rgb)
+        crate::menu_v2::picker_data(settings, title, hsv, opacity, hex, rgb, picker_chroma(settings, state))
     });
     f(&PageView { title: &title, groups: &shown, popup: popup.as_ref(), picker: picker.as_ref(), element: element_label, has_text })
 }
@@ -982,7 +994,18 @@ pub fn crosshair_shapes(settings: &Settings) -> Vec<PreviewShape> {
 }
 
 /// The picker card for the colour being edited.
-fn picker_data<'a>(settings: &'a Settings, title: &'a str, hsv: [f32; 3], opacity: Option<u32>, hex: &'a str, rgb: u32) -> vantage_ui::picker::Picker<'a> {
+/// The chroma a colour picker offers: for the text colour of an element, whose chroma it is.
+fn picker_chroma(settings: &Settings, state: &PanelState) -> Option<vantage_ui::picker::Chroma> {
+    let target = state.picker_target()?;
+    if !(target == "text_color" || target.ends_with("_text_color")) {
+        return None;
+    }
+    let on = matches!(crate::panel::value(settings, state, "chroma_on"), Value::Toggle(true));
+    let Value::Slider(speed, min, max, step) = crate::panel::value(settings, state, "chroma_speed") else { return None };
+    Some(vantage_ui::picker::Chroma { on, speed: speed as f32, min: min as f32, max: max as f32, step: step as f32 })
+}
+
+fn picker_data<'a>(settings: &'a Settings, title: &'a str, hsv: [f32; 3], opacity: Option<u32>, hex: &'a str, rgb: u32, chroma: Option<vantage_ui::picker::Chroma>) -> vantage_ui::picker::Picker<'a> {
     vantage_ui::picker::Picker {
         title,
         hsv,
@@ -993,6 +1016,7 @@ fn picker_data<'a>(settings: &'a Settings, title: &'a str, hsv: [f32; 3], opacit
         favorites: &settings.gameplay.favorite_colors,
         presets: &crate::menu::PRESETS,
         to_rgb: crate::menu::hsv_rgb,
+        chroma,
     }
 }
 
@@ -1079,6 +1103,33 @@ mod tests {
         assert_eq!(settings.effects.fog_end, 200.0);
         panel.event(&mut settings, "fx_fog_end_reset", 1.0);
         assert_eq!(settings.effects.fog_end, crate::effects::EffectSettings::default().fog_end);
+    }
+
+    #[test]
+    fn every_keybind_is_on_the_keybinds_page_in_a_named_section() {
+        let settings = Settings::default();
+        let state = PanelState::default();
+        let (groups, ids) = with_virtual(&settings, &state, KEYBINDS, &mut |view| {
+            (view.groups.iter().map(|g| (g.title.to_owned(), g.options.len())).collect::<Vec<_>>(), view.groups.iter().flat_map(|g| g.options.iter().map(|o| o.id.trim_start_matches("choose_").to_owned())).collect::<Vec<_>>())
+        });
+        for (id, _) in CONTROLS.iter().filter(|(kind, id, _)| *kind == Kind::Keybind && !is_furniture(KEYBINDS_PAGE, id)).map(|(_, id, label)| (id, label)) {
+            assert!(ids.iter().any(|shown| shown == id), "{id} is on the page");
+        }
+        for (title, count) in &groups {
+            assert!(!title.starts_with("Other keys") && *title != "More keys", "{title} ({count}) is a section with no name of its own: {:?}", CONTROLS.iter().filter(|(k, id, _)| *k == Kind::Keybind && key_category(id) == "More keys" && !option_owners(&state).contains_key(id)).map(|c| c.1).collect::<Vec<_>>());
+        }
+        // The named sections hold their keys.
+        assert_eq!(key_category("key_hud_fps"), "HUD elements");
+        assert_eq!(key_category("key_wp_add"), "Waypoints and markers");
+        assert_eq!(key_category("key_persp_free"), "Camera");
+        assert_eq!(key_category("key_hive_rq"), "Chat and servers");
+        // Every key that no page owns has a category of its own.
+        let owners = option_owners(&state);
+        for (_, id, _) in CONTROLS.iter().filter(|(kind, id, _)| *kind == Kind::Keybind && !is_furniture(KEYBINDS_PAGE, id)) {
+            if !owners.contains_key(id) {
+                assert!(key_category(id) != "More keys" || false, "{id} has no section");
+            }
+        }
     }
 
     #[test]

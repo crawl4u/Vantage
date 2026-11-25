@@ -188,8 +188,12 @@ pub const PASSES: [PassDef; 3] = [
 
 /// How long the damage tint takes to fade, in seconds.
 const TINT_SECONDS: f32 = 0.7;
-/// The view's turn, in degrees, that smears across the whole screen width at full strength.
+/// A turn of this many degrees is a screen width.
 const BLUR_DEGREES: f32 = 90.0;
+/// How long the shutter is open at full strength, in seconds: a turn smears over the part of it that passes.
+const SHUTTER_SECONDS: f32 = 1.0 / 40.0;
+/// How quickly the smear follows the turn, in seconds: long enough that one jolt is not a streak.
+const BLUR_FOLLOW_SECONDS: f32 = 0.03;
 
 /// The facts the passes follow and what was last sent to the host.
 #[derive(Clone, Debug, Default)]
@@ -203,6 +207,7 @@ pub struct Driver {
     sent: [Option<(bool, Vec<f32>)>; 3],
     tint: f32,
     view: Option<[f32; 2]>,
+    /// How fast the view turns, in screen widths and heights a second, smoothed.
     blur: [f32; 2],
 }
 
@@ -224,10 +229,12 @@ impl Driver {
             _ => [0.0, 0.0],
         };
         self.view = view;
-        // The turn of one frame, as a share of a screen, smoothed so one jolt is not a streak.
-        let target = [-turn[0] / BLUR_DEGREES, -turn[1] / (BLUR_DEGREES * 0.56)];
-        for (blur, target) in self.blur.iter_mut().zip(target) {
-            *blur += (target - *blur) * 0.5;
+        // How fast it turns, in screens a second, followed over a few hundredths of a second whatever the frame rate: a frame
+        // at 1,500 a second turns hardly at all, but the smear is the speed times how long the shutter is open.
+        let rate = if dt > 1e-4 { [-turn[0] / dt / BLUR_DEGREES, -turn[1] / dt / (BLUR_DEGREES * 0.56)] } else { [0.0, 0.0] };
+        let follow = 1.0 - (-dt / BLUR_FOLLOW_SECONDS).exp();
+        for (blur, target) in self.blur.iter_mut().zip(rate) {
+            *blur += (target - *blur) * follow;
         }
     }
 
@@ -237,8 +244,8 @@ impl Driver {
         let colour = |index: usize| COLOURS[index.min(COLOURS.len() - 1)];
         let [fr, fg, fb] = colour(s.fog_colour);
         let [tr, tg, tb] = colour(s.tint_colour);
-        let strength = s.blur_strength / 100.0;
-        let smear = [(self.blur[0] * strength * 6.0).clamp(-0.08, 0.08), (self.blur[1] * strength * 6.0).clamp(-0.08, 0.08)];
+        let shutter = s.blur_strength / 100.0 * SHUTTER_SECONDS;
+        let smear = [(self.blur[0] * shutter).clamp(-0.1, 0.1), (self.blur[1] * shutter).clamp(-0.1, 0.1)];
         let blurring = s.blur_on && smear[0].abs() + smear[1].abs() > 0.0005;
         [
             (s.fog_on, vec![s.fog_start, s.fog_end.max(s.fog_start + 1.0), s.fog_strength / 100.0, fr, fg, fb]),
@@ -330,6 +337,31 @@ mod tests {
             driver.step(0.016, Some([40.0, 0.0]));
         }
         assert!(!driver.wanted(&s)[2].0, "it settles once the view is still");
+    }
+
+    #[test]
+    fn the_blur_depends_on_how_fast_the_view_turns_not_on_the_frame_rate() {
+        let s = EffectSettings { blur_on: true, ..EffectSettings::default() };
+        // The same turn of 90 degrees a second, seen at 60 and at 1,500 frames a second.
+        let smear_at = |fps: f32| {
+            let mut driver = Driver::default();
+            let dt = 1.0 / fps;
+            let mut yaw = 0.0;
+            for _ in 0..(fps as usize) / 2 {
+                yaw += 90.0 * dt;
+                driver.step(dt, Some([yaw, 0.0]));
+            }
+            driver.wanted(&s)[2].1[0].abs()
+        };
+        let (slow, fast) = (smear_at(60.0), smear_at(1500.0));
+        assert!(slow > 0.01 && fast > 0.01, "a turn shows at any frame rate: {slow} {fast}");
+        assert!((slow - fast).abs() / slow < 0.15, "and by the same amount: {slow} {fast}");
+        // A faster turn smears more, and a slower one less.
+        let mut driver = Driver::default();
+        for i in 0..40 {
+            driver.step(0.016, Some([i as f32 * 4.0, 0.0]));
+        }
+        assert!(driver.wanted(&s)[2].1[0].abs() > slow);
     }
 
     #[test]

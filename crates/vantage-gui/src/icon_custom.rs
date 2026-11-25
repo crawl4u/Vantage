@@ -46,7 +46,7 @@ pub fn strokes(name: &str) -> Option<Vec<Vec<[f32; 2]>>> {
         }
         "sparkle" => vec![closed(&[[12.0, 2.5], [14.2, 9.8], [21.5, 12.0], [14.2, 14.2], [12.0, 21.5], [9.8, 14.2], [2.5, 12.0], [9.8, 9.8]])],
         // A tag that points right, with the hole it hangs by.
-        "nametag" => vec![closed(&[[3.0, 6.5], [15.5, 6.5], [21.5, 12.0], [15.5, 17.5], [3.0, 17.5]]), circle(7.5, 12.0, 1.5)],
+        "nametag" => vec![closed(&[[2.5, 6.5], [15.5, 6.5], [21.5, 12.0], [15.5, 17.5], [2.5, 17.5]]), vec![[7.0, 12.0], [14.0, 12.0]]],
         // A drop: a round belly under a tip.
         "droplet" => {
             let mut drop: Vec<[f32; 2]> = (0..=22)

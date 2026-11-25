@@ -29,6 +29,16 @@ const SWATCH_GAP: f32 = 4.0;
 /// How many presets share a row.
 const PRESETS_PER_ROW: usize = 7;
 
+/// The chroma options of a colour: whether it cycles through the rainbow and how fast.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chroma {
+    pub on: bool,
+    pub speed: f32,
+    pub min: f32,
+    pub max: f32,
+    pub step: f32,
+}
+
 /// What the card shows.
 #[derive(Clone, Copy, Debug)]
 pub struct Picker<'a> {
@@ -48,6 +58,8 @@ pub struct Picker<'a> {
     pub presets: &'a [u32],
     /// Converts a hue, saturation and brightness to red, green and blue (0 to 1).
     pub to_rgb: fn(f32, f32, f32) -> [f32; 3],
+    /// Chroma for the colour, or `None` for one that cannot cycle.
+    pub chroma: Option<Chroma>,
 }
 
 /// The ids of the swatch buttons: `cp_r<n>` recent, `cp_f<n>` saved, `cp_p<n>` preset.
@@ -317,7 +329,7 @@ mod tests {
     }
 
     fn picker<'a>(recent: &'a [u32], favorites: &'a [u32], presets: &'a [u32], opacity: Option<u32>) -> Picker<'a> {
-        Picker { title: "Colour", hsv: [0.5, 0.5, 0.5], opacity, hex: "336699", saved: false, recent, favorites, presets, to_rgb: rgb }
+        Picker { title: "Colour", hsv: [0.5, 0.5, 0.5], opacity, hex: "336699", saved: false, recent, favorites, presets, to_rgb: rgb, chroma: None }
     }
 
     fn presses(value: &Value, out: &mut Vec<String>) {

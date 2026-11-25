@@ -172,6 +172,8 @@ struct MonumentState {
 
 #[derive(Default)]
 struct State {
+    /// A slider was being dragged last frame, so its release saves the settings once.
+    was_dragging: bool,
     /// Coordinates seen in chat that can be clicked, newest last, and the chat read so far.
     chat_places: Vec<crate::chat_coords::Found>,
     chat_after: u64,
@@ -3133,12 +3135,26 @@ impl State {
                             }
                         }
                         crate::gui::Action::Event(id) => effect = effect.merge(self.panel.event(&mut self.settings, &id, 1.0)),
-                        crate::gui::Action::EventValue(id, value) => effect = effect.merge(self.panel.event(&mut self.settings, &id, value)),
+                        crate::gui::Action::EventValue(id, value) => {
+                            let mut changed = self.panel.event(&mut self.settings, &id, value);
+                            // A drag sends a value every frame. The page is drawn from the toolkit's own scene, so its
+                            // document need not be sent again for each one (a new document drops the held button), and
+                            // the file is written once, when the slider is let go.
+                            if self.gui.dragging() {
+                                changed.republish = false;
+                                changed.save = false;
+                            }
+                            effect = effect.merge(changed);
+                        }
                         crate::gui::Action::Text { id, text, submit } => effect = effect.merge(self.panel.field(&mut self.settings, &id, &text, !submit)),
                         crate::gui::Action::Close => self.gui.request_close(),
                     }
                 }
             }
+        }
+        let dragging = self.gui.dragging();
+        if std::mem::replace(&mut self.was_dragging, dragging) && !dragging {
+            effect = effect.merge(Effect { save: true, ..Effect::default() });
         }
         if !self.panel.moving {
             self.gui.editor_closed();

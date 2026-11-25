@@ -302,6 +302,19 @@ impl settings::Api for Frame<'_> {
         }
     }
 
+    fn profile_open_folder(&mut self) -> Result<(), String> {
+        let root = profiles_root(self.settings_file);
+        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "windows")]
+        let opener = "explorer";
+        #[cfg(target_os = "macos")]
+        let opener = "open";
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        let opener = "xdg-open";
+        // Explorer reports a failure status even when it opens the folder, so only a failure to start is an error.
+        std::process::Command::new(opener).arg(&root).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+
     fn profile_rename(&mut self, from: &str, to: &str) -> Result<(), String> {
         let from = profile_file(self.settings_file, from, vantage::profile_store::SETTINGS_FILE)?;
         let to = profile_file(self.settings_file, to, vantage::profile_store::SETTINGS_FILE)?;
