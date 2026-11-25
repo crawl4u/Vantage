@@ -1190,6 +1190,37 @@ impl State {
         Some(Effect { save: true, republish: true, ..Effect::default() })
     }
 
+    /// The keys to reserve with the host: the options' and the zoom's, and those that switch profiles.
+    fn reserved_with_profiles(&self) -> Vec<String> {
+        let mut keys = self.settings.reserved_keys();
+        keys.extend(self.panel.profile_keys());
+        keys.sort();
+        keys.dedup();
+        // The host reserves at most 64 keys; one is left for the menu key.
+        keys.truncate(63);
+        keys
+    }
+
+    /// A pressed key that switches profiles does so; then a few of the game's bindings the profile keeps are written.
+    fn sync_profile_keys(&mut self, pressed: &[String], allowed: bool) -> Effect {
+        let mut effect = Effect::default();
+        if allowed {
+            if let Some(n) = pressed.iter().find_map(|key| self.panel.profile_for_key(key)) {
+                effect = effect.merge(self.panel.event(&mut self.settings, &format!("prof_apply_{n}"), 1.0));
+            }
+        }
+        // The host takes only a few changes at once.
+        for (action, key) in self.panel.take_control_writes(4) {
+            if input::write_binding(&action, &input::BindingChange::Assign(key)).is_err() {
+                self.panel.control_write_refused();
+            }
+        }
+        if let Some(message) = self.panel.control_writes_done() {
+            let _ = host_hud::local_message(&format!("Vantage: {message}"));
+        }
+        effect
+    }
+
     /// The screen effects: their passes are registered when the first is switched on, and each frame the ones whose
     /// switch or parameters changed are updated. A hurt and the turn of the view are read only while they are wanted.
     fn sync_effects(&mut self) {
@@ -2748,7 +2779,7 @@ impl State {
         let custom_menu = crate::menu::has_own_key(&self.settings.menu_key);
         // Sorting the option keys every frame is wasted work: they change only with a setting.
         if self.bound_cache.is_none() {
-            let mut keys = self.settings.reserved_keys();
+            let mut keys = self.reserved_with_profiles();
             if custom_menu {
                 keys.push(self.settings.menu_key.clone());
             }
@@ -3237,6 +3268,7 @@ impl State {
                 let _ = camera::set_view_yaw_offset(180.0);
             }
         }
+        effect = effect.merge(self.sync_profile_keys(&controls.keys_pressed, !capturing && controls.focused && !controls.panel_open));
         // An option's own key (or touch button) toggles it while playing (not while a menu is
         // open).
         if !capturing && controls.focused && !controls.panel_open {
@@ -4212,7 +4244,7 @@ impl State {
             }
         }
         if effect.rebind {
-            let mut keys = self.settings.reserved_keys();
+            let mut keys = self.reserved_with_profiles();
             if crate::menu::has_own_key(&self.settings.menu_key) {
                 keys.push(self.settings.menu_key.clone());
             }

@@ -20,11 +20,13 @@ pub struct MenuPrefs {
     pub profile_stars: Vec<bool>,
     /// The profile last made or applied, by name, shown with a bright outline.
     pub active_profile: Option<String>,
+    /// A profile keeps the game's own key bindings too: saving one stores them and applying one restores them.
+    pub separate_controls: bool,
 }
 
 impl Default for MenuPrefs {
     fn default() -> Self {
-        Self { more_actions: true, animations: true, reduce_transparency: false, flipped: Vec::new(), profile_icons: Vec::new(), profile_stars: Vec::new(), active_profile: None }
+        Self { more_actions: true, animations: true, reduce_transparency: false, flipped: Vec::new(), profile_icons: Vec::new(), profile_stars: Vec::new(), active_profile: None, separate_controls: true }
     }
 }
 

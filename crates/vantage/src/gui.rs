@@ -1577,6 +1577,17 @@ impl GuiMenu {
         let codes = "Import or share a code";
         let w = codes.chars().count() as f32 * px(text::SMALL.size) * 0.6 + px(28.0);
         let r = Rect::new(view.right() - w, top, w, chip_h);
+        // Whether a profile keeps the game's own key bindings too.
+        let separate = settings.menu_prefs.separate_controls;
+        let label = "Separate controls";
+        let sw = label.chars().count() as f32 * px(text::SMALL.size) * 0.6 + px(28.0);
+        let chip = Rect::new(r.x - px(space::XS) - sw, top, sw, chip_h);
+        let at = self.acts.len();
+        self.acts.push(Act::Press("prof_controls".to_owned()));
+        let hit = Hit::Act(at);
+        d.rect(chip, if separate { p.accent } else { d.hot(hit, p.raised, p.dim) }, Radii::all(px(RADII.xs)));
+        d.line(chip, label, px(text::SMALL.size), if separate { p.on_accent } else { p.text }, Align::Centre);
+        d.region(hit, chip);
         let at = self.acts.len();
         self.acts.push(Act::Press("prof_to_codes".to_owned()));
         let hit = Hit::Act(at);
@@ -1591,7 +1602,7 @@ impl GuiMenu {
             .filter(|n| query.is_empty() || entries[*n].name.to_lowercase().contains(&query))
             .collect();
         let create = self.prof_tab == 0 && query.is_empty();
-        let (cols, gap, height) = (3, px(space::M), px(118.0));
+        let (cols, gap, height) = (3, px(space::M), px(132.0));
         let width = (view.w - gap * (cols - 1) as f32) / cols as f32;
         let count = shown.len() + usize::from(create);
         for cell in 0..count {
@@ -1601,7 +1612,8 @@ impl GuiMenu {
             } else {
                 let n = shown[cell - usize::from(create)];
                 let active = settings.menu_prefs.active_profile.as_deref() == Some(entries[n].name.as_str());
-                self.draw_profile_card(d, &entries[n], active, card, n);
+                let binding = state.profile_capturing() == Some(entries[n].name.as_str());
+                self.draw_profile_card(d, &entries[n], active, binding, card, n);
             }
         }
         let mut bottom = y + count.div_ceil(cols).max(1) as f32 * (height + gap);
@@ -1646,7 +1658,7 @@ impl GuiMenu {
 
     /// One profile: its icon, name and state, a star, and a menu of what can be done with it. A press on the card
     /// applies it.
-    fn draw_profile_card(&mut self, d: &mut Painter, entry: &crate::profile_store::Entry, active: bool, card: Rect, slot: usize) {
+    fn draw_profile_card(&mut self, d: &mut Painter, entry: &crate::profile_store::Entry, active: bool, binding: bool, card: Rect, slot: usize) {
         let p = d.p;
         let radius = Radii::all(px(RADII.md));
         let name = entry.name.clone();
@@ -1678,7 +1690,16 @@ impl GuiMenu {
             d.line(label, &name, px(text::LABEL.size), p.text, Align::Start);
         }
         let state = if active { "Active" } else { "Saved" };
-        d.line(Rect::new(card.x + pad, card.y + px(80.0), card.w - pad * 2.0, px(20.0)), state, px(text::CAPTION.size), if active { p.accent } else { p.muted }, Align::Start);
+        d.line(Rect::new(card.x + pad, card.y + px(78.0), card.w - pad * 2.0, px(20.0)), state, px(text::CAPTION.size), if active { p.accent } else { p.muted }, Align::Start);
+        // The key that switches to this profile while playing.
+        let key = Rect::new(card.x + pad, card.bottom() - pad - px(24.0), px(104.0), px(24.0));
+        let at = self.acts.len();
+        self.acts.push(Act::Press(format!("prof_key_{slot}")));
+        let hit = Hit::Act(at);
+        d.rect(key, if binding { p.accent } else { d.hot(hit, p.field, p.dim) }, Radii::all(px(RADII.xs)));
+        let shown = if binding { "Press a key...".to_owned() } else if entry.key.is_empty() { "Add key".to_owned() } else { entry.key.clone() };
+        d.line(key, &shown, px(text::CAPTION.size), if binding { p.on_accent } else if entry.key.is_empty() { p.muted } else { p.text }, Align::Centre);
+        d.region(hit, key);
         // The star.
         let starred = entry.starred;
         let star = Rect::new(card.right() - pad - px(20.0), card.y + pad, px(20.0), px(20.0));
@@ -2537,8 +2558,8 @@ mod tests {
         let mut settings = Settings::default();
         settings.menu_prefs.active_profile = Some("Ranked".to_owned());
         let state = PanelState::with_profiles(vec![
-            crate::profile_store::Entry { name: "Ranked".into(), icon: 0, starred: false },
-            crate::profile_store::Entry { name: "Scrims".into(), icon: 2, starred: true },
+            crate::profile_store::Entry { name: "Ranked".into(), icon: 0, starred: false, key: String::new() },
+            crate::profile_store::Entry { name: "Scrims".into(), icon: 2, starred: true, key: "KeyS".into() },
         ]);
         let mut menu = GuiMenu::default();
         menu.virt = Some(menu_v2::PROFILES);
@@ -2558,7 +2579,7 @@ mod tests {
     fn the_profiles_page_has_a_card_to_create_and_one_for_each_profile_and_a_tab_for_favorites() {
         let (settings, state, mut menu) = profiles_page();
         let (scene, _) = menu.page_frame(&settings, &state, 6, input(None));
-        for id in ["prof_create", "prof_apply_0", "prof_apply_1", "prof_star_0", "prof_tab_1", "prof_to_codes"] {
+        for id in ["prof_create", "prof_apply_0", "prof_apply_1", "prof_star_0", "prof_key_0", "prof_key_1", "prof_controls", "prof_tab_1", "prof_to_codes"] {
             assert!(menu.acts.iter().any(|a| matches!(a, Act::Press(p) if p == id)), "{id}");
         }
         assert!(menu.acts.iter().any(|a| matches!(a, Act::Field { id, .. } if id == "prof_new")));

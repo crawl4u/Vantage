@@ -11,8 +11,10 @@ use crate::host::settings as files;
 
 /// The file in a profile's folder with its settings.
 pub const SETTINGS_FILE: &str = "settings.json";
-/// The file in a profile's folder with its icon and star.
+/// The file in a profile's folder with its icon, star and switch key.
 pub const META_FILE: &str = "meta.json";
+/// The file in a profile's folder with the game's own key bindings, when the profile keeps its own controls.
+pub const CONTROLS_FILE: &str = "controls.json";
 /// The most profiles that can be kept.
 pub const MAX_PROFILES: usize = 512;
 /// The most characters of a profile's name.
@@ -24,6 +26,8 @@ pub const NAME_CHARS: usize = 32;
 pub struct Meta {
     pub icon: u8,
     pub starred: bool,
+    /// The key that switches to this profile while playing, or empty.
+    pub key: String,
 }
 
 /// A profile as the page lists it.
@@ -32,6 +36,15 @@ pub struct Entry {
     pub name: String,
     pub icon: u8,
     pub starred: bool,
+    pub key: String,
+}
+
+impl Entry {
+    /// What the folder says about the profile besides its settings.
+    #[must_use]
+    pub fn meta(&self) -> Meta {
+        Meta { icon: self.icon, starred: self.starred, key: self.key.clone() }
+    }
 }
 
 const RESERVED: [&str; 22] = [
@@ -85,7 +98,7 @@ pub fn list() -> Vec<Entry> {
         .into_iter()
         .map(|name| {
             let meta = files::profile_read(&name, META_FILE).ok().and_then(|text| serde_json::from_str::<Meta>(&text).ok()).unwrap_or_default();
-            Entry { name, icon: meta.icon, starred: meta.starred }
+            Entry { name, icon: meta.icon, starred: meta.starred, key: meta.key }
         })
         .collect()
 }
@@ -102,6 +115,70 @@ pub fn write(name: &str, settings: &Settings, meta: &Meta) -> Result<(), String>
 /// Writes a profile's icon and star.
 pub fn set_meta(name: &str, meta: &Meta) -> Result<(), String> {
     files::profile_write(name, META_FILE, &serde_json::to_string(meta).map_err(|e| e.to_string())?)
+}
+
+/// The game's key bindings as a profile keeps them: each action with the key it has, the first plain one of its gameplay
+/// rows or else the first row's key. An action with no row has no entry. A profile cannot keep a modifier or a second
+/// binding: the host assigns one key to an action.
+pub type Controls = std::collections::BTreeMap<String, String>;
+
+/// Reads the player's bindings from the host: every page of them, started again if they change while being read.
+pub fn controls_now() -> Result<Controls, String> {
+    use crate::host::input;
+    use mod_api::handled_player_mod::cinnabar::extension::input::BindingContext;
+    for _ in 0..3 {
+        let mut revision = None;
+        let mut rows = Vec::new();
+        let mut offset = 0u32;
+        let mut again = false;
+        loop {
+            let Some(page) = input::read_bindings(None, offset, 16)? else { return Err("no bindings".into()) };
+            if revision.is_some_and(|seen| seen != page.revision) {
+                again = true;
+                break;
+            }
+            revision = Some(page.revision);
+            offset += page.entries.len() as u32;
+            let done = page.entries.is_empty() || offset >= page.total;
+            rows.extend(page.entries);
+            if done {
+                break;
+            }
+        }
+        if again {
+            continue;
+        }
+        // For each action the best row: a plain gameplay one, else a plain one, else the first.
+        let rank = |row: &mod_api::handled_player_mod::cinnabar::extension::input::ActionBinding| {
+            let plain = !(row.modifiers.shift || row.modifiers.control || row.modifiers.alt || row.modifiers.super_key);
+            match (plain, matches!(row.context, BindingContext::Gameplay)) {
+                (true, true) => 0,
+                (true, false) => 1,
+                _ => 2,
+            }
+        };
+        let mut best: std::collections::BTreeMap<&str, (u8, &str)> = std::collections::BTreeMap::new();
+        for row in &rows {
+            let score = rank(row);
+            if best.get(row.action.as_str()).is_none_or(|(have, _)| score < *have) {
+                best.insert(&row.action, (score, &row.key));
+            }
+        }
+        return Ok(best.into_iter().map(|(action, (_, key))| (action.to_owned(), key.to_owned())).collect());
+    }
+    Err("the bindings kept changing".into())
+}
+
+/// Writes a profile's key bindings.
+pub fn write_controls(name: &str, controls: &Controls) -> Result<(), String> {
+    files::profile_write(name, CONTROLS_FILE, &serde_json::to_string(controls).map_err(|e| e.to_string())?)
+}
+
+/// A profile's key bindings, when it keeps its own.
+#[must_use]
+pub fn read_controls(name: &str) -> Option<Controls> {
+    let text = files::profile_read(name, CONTROLS_FILE).ok()?;
+    serde_json::from_str(&text).ok()
 }
 
 /// A profile's settings.
@@ -137,10 +214,16 @@ pub fn copy(from: &str, to: &str) -> Result<(), String> {
     if !valid_name(to) {
         return Err("that name cannot be used".into());
     }
-    for file in [SETTINGS_FILE, META_FILE] {
+    for file in [SETTINGS_FILE, META_FILE, CONTROLS_FILE] {
         if let Ok(text) = files::profile_read(from, file) {
             files::profile_write(to, file, &text)?;
         }
+    }
+    // A key switches to one profile only.
+    let mut own = meta(to);
+    if !own.key.is_empty() {
+        own.key.clear();
+        set_meta(to, &own)?;
     }
     Ok(())
 }
@@ -197,15 +280,15 @@ mod tests {
             let mut settings = Settings::default();
             settings.borders = true;
             settings.gameplay.waypoints.push(crate::waypoints::Waypoint { name: "Home".into(), world: "w".into(), dimension: 0, pos: [1, 2, 3], color: 0, visible: true, group: String::new() });
-            write("Ranked", &settings, &Meta { icon: 3, starred: true }).unwrap();
-            assert_eq!(list(), [Entry { name: "Ranked".into(), icon: 3, starred: true }]);
+            write("Ranked", &settings, &Meta { icon: 3, starred: true, key: "KeyR".into() }).unwrap();
+            assert_eq!(list(), [Entry { name: "Ranked".into(), icon: 3, starred: true, key: "KeyR".into() }]);
             // The folder holds everything, including what a share code leaves out.
             let back = read("Ranked").unwrap();
             assert!(back.borders && back.gameplay.waypoints.len() == 1);
             copy("Ranked", "Ranked copy").unwrap();
             rename("Ranked copy", "Scrims").unwrap();
             assert_eq!(list().iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Ranked", "Scrims"]);
-            assert_eq!(meta("Scrims"), Meta { icon: 3, starred: true });
+            assert_eq!(meta("Scrims"), Meta { icon: 3, starred: true, key: String::new() }, "a copy has the look but not the key");
             remove("Ranked").unwrap();
             assert_eq!(list().len(), 1);
             assert!(read("Ranked").is_err());

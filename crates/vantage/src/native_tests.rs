@@ -8,6 +8,9 @@ use mod_api::handled_player_mod::Guest;
 pub(crate) struct Recorder {
     /// Profile folders held in memory: folder name, then file name to text.
     pub(crate) folders: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+    /// The player's bindings as the host would list them, and the writes asked of it.
+    pub(crate) bindings: Vec<host::input::ActionBinding>,
+    pub(crate) written: Vec<(String, String)>,
     surfaces: Vec<String>,
     patches: usize,
     saved: Vec<String>,
@@ -76,6 +79,22 @@ impl settings::Api for Recorder {
     }
 }
 
+impl host::input::Api for Recorder {
+    fn read_bindings(&mut self, after: Option<u64>, offset: u32, limit: u32) -> Result<Option<host::input::Bindings>, String> {
+        let _ = after;
+        let start = (offset as usize).min(self.bindings.len());
+        let end = (start + limit as usize).min(self.bindings.len());
+        Ok(Some(host::input::Bindings { revision: 1, total: self.bindings.len() as u32, entries: self.bindings[start..end].to_vec() }))
+    }
+
+    fn write_binding(&mut self, action: &str, change: &host::input::BindingChange) -> Result<(), String> {
+        if let host::input::BindingChange::Assign(key) = change {
+            self.written.push((action.to_owned(), key.clone()));
+        }
+        Ok(())
+    }
+}
+
 impl player_state::Api for Recorder {
     fn read_fps(&mut self) -> Result<Option<f32>, String> {
         Ok(Some(144.0))
@@ -85,7 +104,7 @@ impl player_state::Api for Recorder {
 macro_rules! refuse {
     ($($module:ident),*) => {$(impl host::$module::Api for Recorder {})*};
 }
-refuse!(action_filter, camera, clock, events, facts, gameplay, input, item_use, panel, presentation, render, screen, sound_handling, teleport_handling, terrain, touch, budget, drawing, masks);
+refuse!(action_filter, camera, clock, events, facts, gameplay, item_use, panel, presentation, render, screen, sound_handling, teleport_handling, terrain, touch, budget, drawing, masks);
 
 #[test]
 fn the_whole_guest_runs_natively_and_draws_its_default_hud() {

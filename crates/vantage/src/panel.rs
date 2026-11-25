@@ -278,6 +278,12 @@ impl std::ops::IndexMut<usize> for Scroll {
 
 #[derive(Default)]
 pub struct PanelState {
+    /// The profile whose switch key is being bound, by name.
+    profile_capture: Option<String>,
+    /// Key bindings of the game to write, action and key, a few a frame, after a profile that keeps them was applied.
+    control_writes: Vec<(String, String)>,
+    /// How many of the writes the host refused, said when the last is done.
+    control_failures: u32,
     /// The profile folders, as the Profiles page lists them, and whether they have been read.
     profiles: Vec<crate::profile_store::Entry>,
     profiles_loaded: bool,
@@ -421,12 +427,50 @@ struct Edit {
 impl PanelState {
     /// The control id of the key being bound, if any.
     pub fn binding_id(&self) -> Option<&'static str> {
-        self.capturing.map(Bind::id)
+        self.capturing.map(Bind::id).or_else(|| self.profile_capture.as_ref().map(|_| "prof_key"))
+    }
+
+    /// The profile whose switch key is being bound.
+    #[must_use]
+    pub fn profile_capturing(&self) -> Option<&str> {
+        self.profile_capture.as_deref()
+    }
+
+    /// The keys that switch profiles, to be reserved with the others.
+    #[must_use]
+    pub fn profile_keys(&self) -> Vec<String> {
+        self.profiles.iter().filter(|entry| !entry.key.is_empty()).map(|entry| entry.key.clone()).collect()
+    }
+
+    /// The profile a pressed key switches to, as its place in the list.
+    #[must_use]
+    pub fn profile_for_key(&self, key: &str) -> Option<usize> {
+        self.profiles.iter().position(|entry| !entry.key.is_empty() && entry.key == key)
+    }
+
+    /// Up to `limit` of the game's bindings waiting to be written: the action and the key to assign.
+    pub fn take_control_writes(&mut self, limit: usize) -> Vec<(String, String)> {
+        let n = limit.min(self.control_writes.len());
+        self.control_writes.drain(..n).collect()
+    }
+
+    /// A write of a game binding was refused.
+    pub fn control_write_refused(&mut self) {
+        self.control_failures += 1;
+    }
+
+    /// The message once every waiting binding has been written.
+    pub fn control_writes_done(&mut self) -> Option<String> {
+        if !self.control_writes.is_empty() || self.control_failures == 0 {
+            return None;
+        }
+        let failed = std::mem::take(&mut self.control_failures);
+        Some(format!("{failed} controls could not be set"))
     }
 
     /// Keys go to the mod: one is being bound or a number is being typed.
     pub fn is_capturing(&self) -> bool {
-        self.capturing.is_some() || self.edit.is_some() || self.native_editing
+        self.capturing.is_some() || self.profile_capture.is_some() || self.edit.is_some() || self.native_editing
     }
 
     /// Records whether a native text field has the keyboard. A click on Apply while the hex field is
@@ -834,7 +878,7 @@ impl PanelState {
     pub fn event(&mut self, settings: &mut Settings, id: &str, value: f32) -> Effect {
         let effect = self.handle(settings, id, value);
         // The key prompt shows while a key is being bound.
-        self.cap.set(self.capturing.is_some());
+        self.cap.set(self.capturing.is_some() || self.profile_capture.is_some());
         effect
     }
 
@@ -1301,9 +1345,9 @@ impl PanelState {
                 }
             }
             let name = crate::profile_store::unique_name(&self.profiles, &wanted);
-            let meta = crate::profile_store::Meta { icon: settings.menu_prefs.icon(slot), starred: settings.menu_prefs.starred(slot) };
+            let meta = crate::profile_store::Meta { icon: settings.menu_prefs.icon(slot), starred: settings.menu_prefs.starred(slot), key: String::new() };
             match crate::profile_store::write(&name, &loaded, &meta) {
-                Ok(()) => self.profiles.push(crate::profile_store::Entry { name, icon: meta.icon, starred: meta.starred }),
+                Ok(()) => self.profiles.push(crate::profile_store::Entry { name, icon: meta.icon, starred: meta.starred, key: String::new() }),
                 Err(_) => all = false,
             }
         }
@@ -1319,12 +1363,42 @@ impl PanelState {
         true
     }
 
+    /// With separate controls on, stores the game's key bindings in the profile `name`.
+    fn keep_controls(&mut self, settings: &Settings, name: &str) {
+        if !settings.menu_prefs.separate_controls {
+            return;
+        }
+        match crate::profile_store::controls_now() {
+            Ok(controls) => {
+                let _ = crate::profile_store::write_controls(name, &controls);
+            }
+            Err(error) => self.toast(&format!("The controls could not be read: {error}")),
+        }
+    }
+
+    /// With separate controls on, queues the game's key bindings the profile `name` kept to be written.
+    fn restore_controls(&mut self, settings: &Settings, name: &str) {
+        self.control_writes.clear();
+        self.control_failures = 0;
+        if !settings.menu_prefs.separate_controls {
+            return;
+        }
+        if let Some(controls) = crate::profile_store::read_controls(name) {
+            self.control_writes = controls.into_iter().filter(|(_, key)| !key.is_empty()).collect();
+        }
+    }
+
     /// The Profiles page's buttons. None when `id` is not one of them.
     fn profile_event(&mut self, settings: &mut Settings, id: &str) -> Option<Effect> {
         use crate::profile_store as store;
         let count = self.profiles.len();
         let index_of = |prefix: &str| id.strip_prefix(prefix).and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < count);
         let mut effect = Effect { republish: true, ..Effect::default() };
+        if id == "prof_controls" {
+            settings.menu_prefs.separate_controls = !settings.menu_prefs.separate_controls;
+            effect.save = true;
+            return Some(effect);
+        }
         if id == "prof_create" {
             if count >= store::MAX_PROFILES {
                 self.toast(&format!("All {} profiles are in use", store::MAX_PROFILES));
@@ -1334,6 +1408,7 @@ impl PanelState {
             let name = store::unique_name(&self.profiles, &wanted);
             match store::write(&name, settings, &store::Meta::default()) {
                 Ok(()) => {
+                    self.keep_controls(settings, &name);
                     settings.menu_prefs.active_profile = Some(name.clone());
                     self.profile_name.clear();
                     effect.save = true;
@@ -1346,6 +1421,7 @@ impl PanelState {
             match store::read(&name) {
                 Ok(profile) => {
                     *settings = store::applied(profile, settings, &name);
+                    self.restore_controls(settings, &name);
                     effect.save = true;
                     effect.rebind = true;
                     self.toast(&format!("{name} applied"));
@@ -1354,9 +1430,9 @@ impl PanelState {
             }
         } else if let Some(n) = index_of("prof_save_") {
             let entry = self.profiles[n].clone();
-            let meta = store::Meta { icon: entry.icon, starred: entry.starred };
-            match store::write(&entry.name, settings, &meta) {
+            match store::write(&entry.name, settings, &entry.meta()) {
                 Ok(()) => {
+                    self.keep_controls(settings, &entry.name);
                     settings.menu_prefs.active_profile = Some(entry.name.clone());
                     effect.save = true;
                     self.toast(&format!("Settings saved to {}", entry.name));
@@ -1387,11 +1463,16 @@ impl PanelState {
             }
         } else if let Some(n) = index_of("prof_star_") {
             let entry = self.profiles[n].clone();
-            let _ = store::set_meta(&entry.name, &store::Meta { icon: entry.icon, starred: !entry.starred });
+            let _ = store::set_meta(&entry.name, &store::Meta { starred: !entry.starred, ..entry.meta() });
         } else if let Some(n) = index_of("prof_icon_") {
             let entry = self.profiles[n].clone();
             let icon = ((entry.icon as usize + 1) % crate::menu_prefs::PROFILE_ICONS) as u8;
-            let _ = store::set_meta(&entry.name, &store::Meta { icon, starred: entry.starred });
+            let _ = store::set_meta(&entry.name, &store::Meta { icon, ..entry.meta() });
+        } else if let Some(n) = index_of("prof_key_") {
+            // A press on the key starts binding it; a second press cancels.
+            let name = self.profiles[n].name.clone();
+            self.profile_capture = if self.profile_capture.as_deref() == Some(name.as_str()) { None } else { Some(name) };
+            self.capturing = None;
         } else if let Some(n) = index_of("prof_share_") {
             let name = self.profiles[n].name.clone();
             match store::read(&name) {
@@ -2138,13 +2219,13 @@ impl PanelState {
     #[inline(never)]
     pub fn capture_with(&mut self, settings: &mut Settings, pressed: &[String], held: &[String]) -> Effect {
         let effect = self.capture_keys(settings, pressed, held);
-        self.cap.set(self.capturing.is_some());
+        self.cap.set(self.capturing.is_some() || self.profile_capture.is_some());
         effect
     }
 
     fn capture_keys(&mut self, settings: &mut Settings, pressed: &[String], held: &[String]) -> Effect {
         let Some(bind) = self.capturing else {
-            return Effect::default();
+            return self.capture_profile_key(settings, pressed);
         };
         // Only an option's key can be a combo, and not one that is read while held.
         let combos = matches!(bind, Bind::Option(i) if key_slot_id(i) != Some("waila_details"));
@@ -2181,6 +2262,34 @@ impl PanelState {
                 self.capturing = None;
                 return Effect { save: true, republish: true, rebind: true };
             }
+        }
+        Effect::default()
+    }
+
+    /// While a profile's switch key is being bound: Escape, Backspace and Delete clear it, a key binds it, taking the key
+    /// from anything else that had it.
+    fn capture_profile_key(&mut self, settings: &mut Settings, pressed: &[String]) -> Effect {
+        use crate::profile_store as store;
+        let Some(name) = self.profile_capture.clone() else { return Effect::default() };
+        for key in pressed {
+            let clear = matches!(key.as_str(), "Escape" | "Backspace" | "Delete");
+            if !clear && (key.starts_with("Mouse") || !valid_key(key) || *key == settings.menu_key || key == "F10") {
+                continue;
+            }
+            self.profile_capture = None;
+            if !clear {
+                // A key does one job: it leaves the other profiles, the options and the zoom.
+                for other in self.profiles.clone().into_iter().filter(|entry| entry.name != name && entry.key == *key) {
+                    let _ = store::set_meta(&other.name, &store::Meta { key: String::new(), ..other.meta() });
+                }
+                settings.keys.retain(|_, bound| bound.as_str() != key.as_str());
+                settings.zoom.release(key);
+            }
+            if let Some(entry) = self.profiles.iter().find(|entry| entry.name == name).cloned() {
+                let _ = store::set_meta(&name, &store::Meta { key: if clear { String::new() } else { key.clone() }, ..entry.meta() });
+            }
+            self.reload_profiles();
+            return Effect { save: true, republish: true, rebind: true };
         }
         Effect::default()
     }
@@ -3183,6 +3292,102 @@ mod tests {
             assert!(settings.menu_prefs.active_profile.is_none() && !state.profile_entries().iter().any(|e| e.name == "Main"));
         });
         assert!(!host.folders.contains_key("Main"), "the folder is gone");
+    }
+
+    #[test]
+    fn a_profile_has_a_switch_key_that_is_bound_by_a_press_and_moves_off_whatever_had_it() {
+        let mut host = crate::native_tests::Recorder::default();
+        crate::host::scope(&mut host, || {
+            let mut settings = Settings::default();
+            let mut state = PanelState::default();
+            state.work(&mut settings);
+            for name in ["Ranked", "Scrims"] {
+                state.field(&mut settings, "prof_new", name, true);
+                state.event(&mut settings, "prof_create", 1.0);
+            }
+            assert!(state.profile_keys().is_empty());
+            // A press on the key starts it; the next key is the binding.
+            state.event(&mut settings, "prof_key_0", 1.0);
+            assert_eq!(state.binding_id(), Some("prof_key"));
+            assert_eq!(state.profile_capturing(), Some("Ranked"));
+            assert!(state.is_capturing(), "keys go to the mod while it waits");
+            assert_eq!(state.capture(&mut settings, &["MouseLeft".into()]), Effect::default(), "a click does not bind");
+            assert_eq!(state.capture(&mut settings, &["F10".into()]), Effect::default(), "nor does the key that closes the menu");
+            let menu = settings.menu_key.clone();
+            assert_eq!(state.capture(&mut settings, &[menu]), Effect::default(), "nor the menu key");
+            assert!(state.capture(&mut settings, &["KeyR".into()]).rebind);
+            assert!(state.profile_capturing().is_none() && state.binding_id().is_none());
+            assert_eq!(state.profile_keys(), ["KeyR"]);
+            assert_eq!(state.profile_for_key("KeyR"), Some(0));
+            // The key is the profile's alone: it leaves another profile, an option and the zoom.
+            settings.set_key("hud_fps", "KeyS");
+            state.event(&mut settings, "prof_key_1", 1.0);
+            state.capture(&mut settings, &["KeyR".into()]);
+            assert_eq!(state.profile_keys(), ["KeyR"]);
+            assert_eq!(state.profile_for_key("KeyR"), Some(1), "it moved to Scrims");
+            state.event(&mut settings, "prof_key_0", 1.0);
+            state.capture(&mut settings, &["KeyS".into()]);
+            assert_eq!(settings.key("hud_fps"), "", "and off the option that had KeyS");
+            // A second press on the key cancels, and Escape clears.
+            state.event(&mut settings, "prof_key_0", 1.0);
+            state.event(&mut settings, "prof_key_0", 1.0);
+            assert!(state.profile_capturing().is_none());
+            state.event(&mut settings, "prof_key_0", 1.0);
+            state.capture(&mut settings, &["Escape".into()]);
+            assert!(state.profile_for_key("KeyS").is_none());
+            // The keys survive reading the folders again.
+            state.reload_profiles();
+            assert_eq!(state.profile_keys(), ["KeyR"]);
+        });
+    }
+
+    #[test]
+    fn a_profile_keeps_the_games_controls_when_asked_and_puts_them_back_a_few_at_a_time() {
+        use crate::host::input::{ActionBinding, BindingContext, BindingModifiers};
+        let none = BindingModifiers { shift: false, control: false, alt: false, super_key: false };
+        let row = |action: &str, context, key: &str, modifiers| ActionBinding { action: action.to_owned(), context, key: key.to_owned(), modifiers };
+        let mut host = crate::native_tests::Recorder::default();
+        host.bindings = vec![
+            row("jump", BindingContext::Gameplay, "Space", none),
+            row("attack", BindingContext::Gameplay, "MouseLeft", none),
+            // A chord with a modifier loses to a plain row for the same action, even a UI one.
+            row("sprint", BindingContext::Gameplay, "KeyW", BindingModifiers { control: true, ..none }),
+            row("sprint", BindingContext::Ui, "ControlLeft", none),
+            row("sneak", BindingContext::Gameplay, "ShiftLeft", none),
+            row("sneak", BindingContext::Gameplay, "KeyZ", none),
+        ];
+        crate::host::scope(&mut host, || {
+            let mut settings = Settings::default();
+            let mut state = PanelState::default();
+            state.work(&mut settings);
+            state.field(&mut settings, "prof_new", "Ranked", true);
+            state.event(&mut settings, "prof_create", 1.0);
+            let kept = crate::profile_store::read_controls("Ranked").expect("the controls were kept");
+            assert_eq!(kept.get("jump").map(String::as_str), Some("Space"));
+            assert_eq!(kept.get("sprint").map(String::as_str), Some("ControlLeft"));
+            assert_eq!(kept.get("sneak").map(String::as_str), Some("ShiftLeft"), "the first plain gameplay row");
+            assert_eq!(kept.len(), 4);
+            // Applying queues them, a few a frame as the guest takes them.
+            let effect = state.event(&mut settings, "prof_apply_0", 1.0);
+            assert!(effect.rebind);
+            let first = state.take_control_writes(3);
+            assert_eq!(first.len(), 3);
+            state.control_write_refused();
+            assert!(state.control_writes_done().is_none(), "one is still to write");
+            let rest = state.take_control_writes(3);
+            assert_eq!(rest.len(), 1);
+            assert_eq!(state.control_writes_done().as_deref(), Some("1 controls could not be set"));
+            assert!(state.take_control_writes(3).is_empty());
+            // With separate controls off nothing is kept and nothing is put back.
+            state.event(&mut settings, "prof_controls", 1.0);
+            assert!(!settings.menu_prefs.separate_controls);
+            state.field(&mut settings, "prof_new", "Plain", true);
+            state.event(&mut settings, "prof_create", 1.0);
+            assert!(crate::profile_store::read_controls("Plain").is_none());
+            let plain = state.profile_entries().iter().position(|e| e.name == "Plain").unwrap();
+            state.event(&mut settings, &format!("prof_apply_{plain}"), 1.0);
+            assert!(state.take_control_writes(8).is_empty());
+        });
     }
 
     #[test]
