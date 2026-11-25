@@ -105,7 +105,7 @@ fn page(id: &str) -> Option<&'static str> {
         "gp_th_on" => "Text hotkey",
         "gp_hive_on" => "Hive",
         "gp_persp_on" => "Perspective",
-        "gp_glass_on" => "Overlay Tweaks",
+        "gp_glass_on" => "Glass",
         _ => return None,
     })
 }

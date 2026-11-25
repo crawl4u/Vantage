@@ -3158,7 +3158,7 @@ impl State {
         }
         let dragging = self.gui.dragging();
         if std::mem::replace(&mut self.was_dragging, dragging) && !dragging {
-            effect = effect.merge(Effect { save: true, ..Effect::default() });
+            effect = effect.merge(Effect { save: true, republish: true, ..Effect::default() });
         }
         if !self.panel.moving {
             self.gui.editor_closed();

@@ -191,9 +191,9 @@ const TINT_SECONDS: f32 = 0.7;
 /// A turn of this many degrees is a screen width.
 const BLUR_DEGREES: f32 = 90.0;
 /// How long the shutter is open at full strength, in seconds: a turn smears over the part of it that passes.
-const SHUTTER_SECONDS: f32 = 1.0 / 40.0;
+const SHUTTER_SECONDS: f32 = 1.0 / 10.0;
 /// How quickly the smear follows the turn, in seconds: long enough that one jolt is not a streak.
-const BLUR_FOLLOW_SECONDS: f32 = 0.03;
+const BLUR_FOLLOW_SECONDS: f32 = 0.08;
 
 /// The facts the passes follow and what was last sent to the host.
 #[derive(Clone, Debug, Default)]
@@ -245,7 +245,7 @@ impl Driver {
         let [fr, fg, fb] = colour(s.fog_colour);
         let [tr, tg, tb] = colour(s.tint_colour);
         let shutter = s.blur_strength / 100.0 * SHUTTER_SECONDS;
-        let smear = [(self.blur[0] * shutter).clamp(-0.1, 0.1), (self.blur[1] * shutter).clamp(-0.1, 0.1)];
+        let smear = [(self.blur[0] * shutter).clamp(-0.25, 0.25), (self.blur[1] * shutter).clamp(-0.25, 0.25)];
         let blurring = s.blur_on && smear[0].abs() + smear[1].abs() > 0.0005;
         [
             (s.fog_on, vec![s.fog_start, s.fog_end.max(s.fog_start + 1.0), s.fog_strength / 100.0, fr, fg, fb]),

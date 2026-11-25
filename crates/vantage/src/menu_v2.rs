@@ -621,6 +621,11 @@ fn rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Setting
     });
     switch
         .into_iter()
+        .chain((tab == ZOOM_PAGE).then(|| {
+            let value = crate::panel::value(settings, state, "zoom_key");
+            let changed = !same(&value, &crate::panel::value(defaults, state, "zoom_key"));
+            Row { id: "zoom_key", label: "Zoom key", value, changed, section: None }
+        }))
         .chain(rows_of(settings, state, defaults, tab))
         .chain((tab == KEYBINDS_PAGE).then(|| appearance_row(settings, state, defaults)))
         .chain((tab == KEYBINDS_PAGE).then(|| preference_rows(settings, state, defaults)).into_iter().flatten())
@@ -630,6 +635,8 @@ fn rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Setting
 
 /// The Layout page.
 const LAYOUT_PAGE: usize = 1;
+/// The Zoom page.
+const ZOOM_PAGE: usize = 4;
 
 /// The General page's theme switch.
 fn appearance_row<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Settings) -> Row<'a> {
@@ -685,6 +692,8 @@ fn option_owners(state: &PanelState) -> std::collections::HashMap<&'static str, 
             }
         }
     }
+    // The zoom key is listed on the Zoom page too, and sits with the zoom's other keys.
+    owners.insert("zoom_key", TABS[ZOOM_PAGE]);
     owners
 }
 
@@ -858,6 +867,10 @@ pub fn with_page<R>(settings: &Settings, state: &PanelState, tab: usize, f: &mut
     }
     let defaults = Settings::default();
     let mut all = rows(settings, state, &defaults, tab);
+    // The sharing switches belong to the Sharing page alone.
+    if tab != 26 {
+        all.retain(|row| !row.id.starts_with("share_"));
+    }
     // An element's Layout and Style pages list its own options: the shared documents carry other elements' too.
     if matches!(tab, 1 | 2) {
         let element = state.element();
@@ -1308,3 +1321,4 @@ mod tests {
         assert!(panel["controls"].as_array().is_some_and(Vec::is_empty), "nothing takes a press but the toolkit");
     }
 }
+
