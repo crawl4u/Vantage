@@ -3144,6 +3144,8 @@ impl State {
                                 // every step; everything else is drawn from the settings and needs no patch.
                                 changed.republish &= matches!(id.as_str(), "gp_blur" | "gp_blur_dim" | "gp_blur_sat");
                                 changed.save = false;
+                                // Anything that refits itself to a setting change (the HUD boxes' widths) does so at each step.
+                                self.settings_revision += 1;
                             }
                             effect = effect.merge(changed);
                         }
