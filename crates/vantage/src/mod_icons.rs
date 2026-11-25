@@ -15,6 +15,8 @@ pub enum Kind {
     Glyph,
     /// A line icon of its own, by name (`vantage_gui::icon_custom`).
     Line(&'static str),
+    /// A figure over its fading trail, from supplied artwork (`vantage_gui::layered_art`).
+    Layered(&'static vantage_gui::layered_art::Layered),
 }
 
 /// Every mod, in `MODS` order, with how its icon is drawn.
@@ -68,7 +70,7 @@ pub const KINDS: [(&str, Kind); 64] = [
     ("gp_dmg_on", Kind::Art(Art::Lightning01)),
     ("gp_wp_on", Kind::Preview),
     ("gp_no_hurt_cam", Kind::Line("pulse")),
-    ("gp_toggle_sprint", Kind::Glyph),
+    ("gp_toggle_sprint", Kind::Layered(&vantage_gui::layered_art::TOGGLE_SPRINT)),
     ("gp_toggle_sneak", Kind::Glyph),
     ("gp_always_sprint", Kind::Glyph),
     ("gp_cursor_center", Kind::Glyph),
@@ -86,7 +88,7 @@ pub const KINDS: [(&str, Kind); 64] = [
 ];
 
 /// How the screen effects' cards are drawn (they are not mods, so they are not in `KINDS`).
-const EFFECT_KINDS: [(&str, Kind); 3] = [("fx_fog_on", Kind::Art(Art::Cloud)), ("fx_tint_on", Kind::Art(Art::Lightning01)), ("fx_blur_on", Kind::Line("droplet"))];
+const EFFECT_KINDS: [(&str, Kind); 3] = [("fx_fog_on", Kind::Art(Art::Cloud)), ("fx_tint_on", Kind::Art(Art::Lightning01)), ("fx_blur_on", Kind::Layered(&vantage_gui::layered_art::MOTION_BLUR))];
 
 /// How mod `id`'s card icon is drawn: the glyph of the icon font for a mod with no entry.
 #[must_use]

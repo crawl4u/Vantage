@@ -7,6 +7,7 @@ pub mod geom;
 pub mod icon_art;
 pub mod icon_custom;
 pub mod icons;
+pub mod layered_art;
 pub mod pixel_art;
 pub mod layout;
 pub mod scene;

@@ -392,6 +392,16 @@ impl Painter {
                 let side = f32::from(art.size);
                 self.scene.push(Primitive::Pixels { rect: box_, view: [side, side], contours: rects, color: color(c) });
             }
+            Glyph::Layered(art) => {
+                // Faintest layer first, each at its own share of the colour's opacity.
+                for (alpha, shapes) in art.layers {
+                    let faint = [c[0], c[1], c[2], c[3] * f32::from(*alpha) / 255.0];
+                    for shape in *shapes {
+                        let rings: Vec<Vec<[f32; 2]>> = shape.iter().map(|ring| ring.to_vec()).collect();
+                        self.scene.push(Primitive::Path { rect: box_, view: [GRID, GRID], contours: rings, color: color(faint), stroke: None });
+                    }
+                }
+            }
             Glyph::Art(art) => {
                 for shape in art.shapes() {
                     let rings: Vec<Vec<[f32; 2]>> = shape.iter().map(|ring| ring.to_vec()).collect();
@@ -1303,6 +1313,7 @@ impl GuiMenu {
                     previews::paint(&mut d, card.id, room, [0.92, 0.93, 1.0, 1.0]);
                 }
                 crate::mod_icons::Kind::Art(art) => d.glyph(icon_area, art, px(44.0), if d.light { [0.07, 0.08, 0.16, 1.0] } else { [0.74, 0.75, 0.88, 1.0] }),
+                crate::mod_icons::Kind::Layered(art) => d.glyph(icon_area, vantage_gui::icons::Glyph::Layered(art), px(44.0), if d.light { [0.07, 0.08, 0.16, 1.0] } else { [0.74, 0.75, 0.88, 1.0] }),
                 crate::mod_icons::Kind::Line(name) => d.glyph(icon_area, vantage_gui::icons::Glyph::Line(name), px(44.0), if d.light { [0.07, 0.08, 0.16, 1.0] } else { [0.74, 0.75, 0.88, 1.0] }),
                 crate::mod_icons::Kind::Glyph => d.icon(icon_area, card.icon, px(54.0), if d.light { [0.07, 0.08, 0.16, 1.0] } else { [0.74, 0.75, 0.88, 1.0] }),
             }

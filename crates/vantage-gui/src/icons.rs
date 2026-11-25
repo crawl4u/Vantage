@@ -11,6 +11,8 @@ pub enum Glyph {
     Art(crate::icon_art::Art),
     /// A pixel-art icon, drawn square-edged on its own grid.
     Pixel(&'static crate::pixel_art::PixelArt),
+    /// An icon of stacked layers: a figure over its fading trail.
+    Layered(&'static crate::layered_art::Layered),
     /// A glyph of the menu's icon font.
     Font(&'static str),
     /// A line icon from `icon_custom`, by name.
