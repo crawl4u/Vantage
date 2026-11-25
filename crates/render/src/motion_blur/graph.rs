@@ -13,6 +13,9 @@ use bevy::{
 pub(crate) struct MotionBlurLabel;
 #[derive(Debug, Hash, PartialEq, Eq, Clone, SystemSet)]
 pub(super) struct SharpNametagsLabel;
+/// The exposure that is applied after the hands, for a view that asks for it.
+#[derive(Debug, Hash, PartialEq, Eq, Clone, SystemSet)]
+pub(crate) struct MotionBlurLateLabel;
 
 /// Removes exposure passes when no view requests them; unchanged settings do no work.
 pub(crate) fn sync_graph(
@@ -44,14 +47,29 @@ pub(super) fn configure_graph(world: &mut World, enabled: bool) {
                 ScheduleCleanupPolicy::RemoveSystemsOnly,
             );
             let _ = schedule.remove_systems_in_set(
+                MotionBlurLateLabel,
+                world,
+                ScheduleCleanupPolicy::RemoveSystemsOnly,
+            );
+            let _ = schedule.remove_systems_in_set(
                 SharpNametagsLabel,
                 world,
                 ScheduleCleanupPolicy::RemoveSystemsOnly,
             );
             if enabled {
+                // A view marked late is exposed here instead, once its hands are in the picture.
+                schedule.add_systems(
+                    crate::gpu_timing::profiled(motion_blur::<false, true>, None, "MotionBlurLateLabel")
+                        .in_set(MotionBlurLateLabel)
+                        .after(crate::scene_target::ScenePass::Transparent)
+                        .after(crate::viewmodel_render::HandLabel)
+                        .after(crate::hand_rig_render::HandRigLabel)
+                        .before(crate::scene_target::ScenePass::Finish)
+                        .in_set(Core3dSystems::MainPass),
+                );
                 schedule.add_systems(
                     (
-                        crate::gpu_timing::profiled(motion_blur::<false>, None, "MotionBlurLabel")
+                        crate::gpu_timing::profiled(motion_blur::<false, false>, None, "MotionBlurLabel")
                             .in_set(MotionBlurLabel)
                             .before(crate::depth_smaa::DepthSmaaLabel),
                         crate::gpu_timing::profiled(
@@ -88,12 +106,16 @@ type MotionBlurQuery = (
 );
 
 /// Applies camera exposure to scene colour before sharp text and hands.
-pub(crate) fn motion_blur<const AFTER_PACK: bool>(
+pub(crate) fn motion_blur<const AFTER_PACK: bool, const LATE: bool>(
     world: &World,
     query: bevy::render::renderer::ViewQuery<MotionBlurQuery>,
     mut context: RenderContext,
 ) -> bevy::ecs::error::Result {
     if !crate::shaderpack::native_pass_enabled(world, query.entity(), AFTER_PACK) {
+        return Ok(());
+    }
+    // Each view is exposed by one of the two instances: before the hands, or after them when it is marked late.
+    if !AFTER_PACK && world.get::<render_scene::CameraMotionBlurLate>(query.entity()).is_some() != LATE {
         return Ok(());
     }
     let (entity, _, state, target, scene, depth) = query.into_inner();
