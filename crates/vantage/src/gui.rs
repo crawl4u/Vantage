@@ -499,6 +499,8 @@ pub struct GuiMenu {
     /// The bell in the sidebar footer.
     bell: Rect,
     pressed: Option<Hit>,
+    /// What the button went down on this frame, kept even when it came up in the same frame (a quick click).
+    down: Option<Hit>,
     /// How lit each card is (0 to 1), easing with the pointer.
     glow: Vec<Spring>,
     /// The scene's content height last frame, for the scroll limit.
@@ -586,6 +588,7 @@ impl Default for GuiMenu {
             notes: Spring::new(0.0, 22.0),
             bell: Rect::default(),
             pressed: None,
+            down: None,
             glow: Vec::new(),
             content: 0.0,
             view: 0.0,
@@ -879,6 +882,7 @@ impl GuiMenu {
     fn pointer(&mut self, scene: &Scene, input: &Input) -> Option<Hit> {
         let hit = input.pointer.and_then(|p| scene.hit(p)).and_then(Hit::from_id);
         self.hover = hit;
+        self.down = if input.pressed { hit } else { None };
         if input.pressed {
             self.pressed = hit;
         }
@@ -1869,7 +1873,7 @@ impl GuiMenu {
         let click = self.pointer(&scene, &input);
         // A press anywhere but the field ends typing in it, and a press on a field starts it.
         if input.pressed {
-            let on_field = match self.pressed {
+            let on_field = match self.down {
                 Some(Hit::Act(n)) => match self.acts.get(n) {
                     Some(Act::Field { id, text }) => Some((id.clone(), text.clone())),
                     _ => None,
@@ -1890,7 +1894,7 @@ impl GuiMenu {
         }
         // A press on a square starts a drag at once.
         if input.pressed {
-            if let Some(Hit::Act(n)) = self.pressed {
+            if let Some(Hit::Act(n)) = self.down {
                 if let Some(Act::Square { across, down, area }) = self.acts.get(n).cloned() {
                     if let Some(pointer) = input.pointer {
                         let now = [((pointer.x - origin.x - area.x) / area.w).clamp(0.0, 1.0), ((pointer.y - origin.y - area.y) / area.h).clamp(0.0, 1.0)];
@@ -1903,7 +1907,7 @@ impl GuiMenu {
         }
         // A press on a slider starts a drag at once.
         if input.pressed {
-            if let Some(Hit::Act(n)) = self.pressed {
+            if let Some(Hit::Act(n)) = self.down {
                 if let Some(Act::Slider { id, track, min, max, step }) = self.acts.get(n).cloned() {
                     if let Some(pointer) = input.pointer {
                         let value = slider_value(pointer.x - origin.x, track, min, max, step);
@@ -2666,6 +2670,20 @@ mod tests {
         let n = menu.acts.iter().position(|a| matches!(a, Act::Press(id) if id == wanted))?;
         let r = scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(Hit::Act(n)))?.rect;
         Some(Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0))
+    }
+
+    #[test]
+    fn a_click_that_is_over_in_one_frame_still_starts_a_field_and_a_slider() {
+        let (settings, state, mut menu) = profiles_page();
+        let (scene, _) = menu.page_frame(&settings, &state, 6, input(None));
+        let at = {
+            let n = menu.acts.iter().position(|a| matches!(a, Act::Field { id, .. } if id == "prof_new")).unwrap();
+            let r = scene.regions.iter().find(|r| Hit::from_id(r.id) == Some(Hit::Act(n))).unwrap().rect;
+            Some(Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0))
+        };
+        // The button goes down and up inside one frame, as at a high frame rate.
+        menu.page_frame(&settings, &state, 6, Input { pressed: true, held: false, ..input(at) });
+        assert!(menu.wants_text(), "the field has the keyboard");
     }
 
     #[test]

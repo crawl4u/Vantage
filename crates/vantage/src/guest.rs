@@ -2870,8 +2870,10 @@ impl State {
         }
         // A text field of the toolkit's pages that has the keyboard reads the keys that type, and nothing else.
         if self.gui.wants_text() {
+            // The left button stays read: a press elsewhere ends the typing.
             bound = crate::gui::text_keys();
-            held = vec!["ShiftLeft".to_owned(), "ShiftRight".to_owned()];
+            bound.push("MouseLeft".to_owned());
+            held = vec!["ShiftLeft".to_owned(), "ShiftRight".to_owned(), "MouseLeft".to_owned()];
         }
         let mut controls = match input::read_selected_controls(&input::Selection {
             keys_pressed: if capturing { None } else { Some(bound) },
