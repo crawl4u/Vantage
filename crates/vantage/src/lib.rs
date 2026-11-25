@@ -32,6 +32,7 @@ pub mod menu;
 pub mod gui;
 pub mod menu_v2;
 pub mod menu_link;
+pub mod element_options;
 pub mod menu_prefs;
 pub mod mod_icons;
 pub mod mods_core;

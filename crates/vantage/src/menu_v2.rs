@@ -914,12 +914,22 @@ const DEPENDS: [(&str, &str); 17] = [
 
 /// Titled sections of the busier pages: `(tab, [(the option a section starts at, its title)])`. A page not
 /// listed is one section.
-const SECTIONS: [(usize, &[(&str, &str)]); 5] = [
+const SECTIONS: [(usize, &[(&str, &str)]); 15] = [
     (7, &[("cfg_slot_0", "Profiles"), ("cfg_name", "Selected profile"), ("cfg_export", "Share")]),
     (1, &[("pos_x", "Position"), ("scale", "Size"), ("armor_horizontal", "Armor"), ("show_chunk", "Chunk info")]),
     (2, &[("bg_color", "Box"), ("text_color", "Text"), ("labels", "Display"), ("chroma_on", "Chroma"), ("background", "Extras"), ("box_border", "Border")]),
     (4, &[("zoom_initial", "Amount"), ("zoom_step_in", "Scroll steps"), ("zoom_smooth", "Smoothing"), ("zoom_sens", "Controls"), ("zoom_p_default", "Presets")]),
     (5, &[("ch_shape", "Shape"), ("ch_dot", "Dot"), ("ch_target", "Targets"), ("ch_weapon", "Weapon"), ("ch_color", "Colour"), ("ch_outline", "Outline")]),
+    (10, &[("hit_mode", "Colour")]),
+    (13, &[("gp_name_no_bg", "Look"), ("gp_name_self", "Players")]),
+    (14, &[("gp_hurt_strength", "Strength")]),
+    (15, &[("gp_dmg_size", "Look")]),
+    (16, &[("gp_blur", "Look")]),
+    (20, &[("gp_bo_line", "Outline"), ("gp_bo_color", "Colour"), ("gp_bo_fill", "Fill")]),
+    (21, &[("key_mk_place", "Keys"), ("gp_mk_middle", "Marker"), ("gp_mk_color", "Colours")]),
+    (22, &[("key_th_key0", "Hotkey 1"), ("key_th_key1", "Hotkey 2"), ("key_th_key2", "Hotkey 3"), ("key_th_key3", "Hotkey 4")]),
+    (23, &[("key_hive_rq", "Keys"), ("gp_hive_end", "Options")]),
+    (24, &[("key_persp_free", "Freelook"), ("key_persp_behind", "Snaplook")]),
 ];
 
 /// The section title of every row of `rows`, in order: the last section start at or before it.
@@ -975,9 +985,29 @@ pub fn with_page<R>(settings: &Settings, state: &PanelState, tab: usize, f: &mut
         return credits_view(state, f);
     }
     let defaults = Settings::default();
-    let all = rows(settings, state, &defaults, tab);
+    let mut all = rows(settings, state, &defaults, tab);
+    // An element's Layout and Style pages list its own options: the shared documents carry other elements' too.
+    if matches!(tab, 1 | 2) {
+        let element = state.element();
+        all.retain(|row| crate::element_options::applies(element, row.id));
+    }
+    if tab == 2 {
+        // What is particular to the element comes first, in a section of its own.
+        let common: Vec<&str> = referenced(2).into_iter().map(|i| CONTROLS[i].1).collect();
+        let (mut own, rest): (Vec<Row<'_>>, Vec<Row<'_>>) = all.into_iter().partition(|row| !common.contains(&row.id) && !matches!(row.id, "brackets" | "reverse"));
+        for row in &mut own {
+            row.section = Some("Options");
+        }
+        own.extend(rest);
+        all = own;
+    }
     let titles = section_titles(tab, &all);
-    let notes = conflict_notes(&all);
+    let mut notes = conflict_notes(&all);
+    for (note, row) in notes.iter_mut().zip(&all) {
+        if note.is_none() {
+            *note = crate::element_options::help(row.id).map(str::to_owned);
+        }
+    }
     let (mut rows, mut kept_titles, mut kept_notes) = (Vec::new(), Vec::new(), Vec::new());
     for ((row, title), note) in all.into_iter().zip(titles).zip(notes) {
         if !switched_off(settings, state, row.id) {
@@ -1210,6 +1240,27 @@ mod tests {
             assert!(prefs.iter().any(|p| p == id), "{id} is on Preferences");
             assert!(!keys.iter().any(|p| p == id), "{id} is not on Keybinds");
         }
+    }
+
+    #[test]
+    fn each_element_lists_only_its_own_options() {
+        let mut settings = Settings::default();
+        let ids = |settings: &mut Settings, element: usize, tab: usize| {
+            let mut state = PanelState::default();
+            state.event(settings, &format!("opt_{element}"), 1.0);
+            state.event(settings, &format!("tab_{tab}"), 1.0);
+            with_page(settings, &state, tab, &mut |v| v.groups.iter().flat_map(|g| g.options.iter().map(|o| o.id.to_owned())).collect::<Vec<_>>())
+        };
+        let (cps, fps) = (ids(&mut settings, 1, 2), ids(&mut settings, 2, 2));
+        assert!(cps.iter().any(|id| id == "choose_cps_mode") && !fps.iter().any(|id| id == "choose_cps_mode"), "only CPS has its mode");
+        assert!(fps.iter().any(|id| id == "labels"), "FPS keeps the common style options");
+        // Layout: Armor's rows are Armor's alone.
+        let (armor, fps_layout) = (ids(&mut settings, 8, 1), ids(&mut settings, 2, 1));
+        assert!(armor.iter().any(|id| id == "armor_gap") && !fps_layout.iter().any(|id| id.contains("armor")));
+        assert!(!fps_layout.iter().any(|id| id == "show_chunk"));
+        // An element's own options come first in a section of their own.
+        let coords = with_page(&settings, &{ let mut st = PanelState::default(); st.event(&mut settings.clone(), "opt_3", 1.0); st.event(&mut settings.clone(), "tab_2", 1.0); st }, 2, &mut |v| v.groups.first().map(|g| g.title.to_owned()));
+        assert_eq!(coords.as_deref(), Some("Options"));
     }
 
     #[test]
