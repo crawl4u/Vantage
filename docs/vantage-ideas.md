@@ -58,3 +58,32 @@ The editor has a scene-drawn toolbar (Lines, Grid, HUDs, Settings, undo, redo, R
 - A shared way to time page builds in a test without the wall clock, so a slow page fails CI (the General page took
   125 ms a frame before its keybind owners were looked up once).
 - The mod API's item and texture drawing primitives, once a first-party mod needs them outside the menu.
+
+## Features held back by the old mod API
+
+The list of what the mod could not build (compiled 16 Nov 2026) checked against this tree. Vantage now runs natively:
+its host is `app/src/modding/vantage/host.rs`, which implements the player-state, HUD, input, camera, environment,
+gameplay, terrain and drawing modules, and leaves `action_filter`, `events`, `render`, `screen`, `sound_handling` and
+`teleport_handling` at their refusing defaults. Its presentation module sets nametag styles, nametag rules and actor
+tints, but not tooltip lines, annotations or chat actions.
+
+Gone with the move (ignore): the 512 controls, 320 KB and 8 dropdown options per panel and the bindings per surface
+(pages are drawn by the toolkit; a choice lists every option); the Mods grid scroll bar that could not be restyled; the
+crosshair preview outline width; the per-frame fuel (native code has no allowance); PvP Info (built).
+
+The mod API has the modules, the native host does not wire them yet:
+
+- `render` (WGSL post passes with a depth option, and world primitives): Fog Customizer, Damage Tint, Custom Skies, a
+  Motion Blur from camera speed, Light Overlay, and the Weather Changer's rain.
+- `presentation` chat actions, with `player-state.read-chat`: Waypoints "Add from chat" (click the coordinates in a message).
+- `presentation` annotations and tooltip lines: Tab Editor, Nick Hider (tags only), Shulker Preview lines, Cooldowns text.
+- `sound-handling`: Better Sounds (cancel only) and Kill Sounds (cancelling is all it can do; playing one needs a new import).
+- `events` and `screen`: cues between mods and JSON-UI views over the vanilla screens.
+
+Still needing something the API does not have: textures, models and rendering of game assets (3D Skins, Shiny Pots,
+Glint Colorizer, 2D Items, Item Customizer, Item Physics, Mob Size, Particle Changer); reading or restyling vanilla UI
+(Boss Bar, Action Bar, Titles, Attack Indicator, Shulker Preview, Scrollable Tooltips, Horse Stats, Team View, Pack
+Display, F3 Display, GUI Scale, Chat restyle, inventory and pause-screen blur); the network and the disk (ReplayMod,
+Mumble Link, Radio, Media Player, Screenshot Uploader, Tier Tagger, WorldEdit CUI, Hive stats); data the host does not
+expose (Memory Usage, Item Tracker, Knockback Trainer, Speclook, Rewind, the Coordinates biome and active renderers, a
+FOV changer past narrowing, true Freelook); and moving the game's own sidebar.
