@@ -344,6 +344,8 @@ pub fn scene_panel(settings: &Settings, state: &PanelState, tab: usize) -> Strin
     serde_json::json!({
         "reference_size": vantage_ui::shell::reference_size(),
         "fill": true,
+        // While a key is being bound the host leaves Escape to the menu's capture instead of closing it.
+        "capture_key": state.binding_id().is_some(),
         "controls": [{"kind": "text", "id": search_id, "label": "Search", "value": search_value, "max_chars": 48, "live": true}],
         "surface": {
             "screen": "vantage.scene",
@@ -1132,6 +1134,18 @@ fn backdrop(settings: &Settings) -> Backdrop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scene_page_keeps_escape_from_closing_the_menu_while_a_key_is_bound() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        let flag = |settings: &Settings, state: &PanelState| serde_json::from_str::<serde_json::Value>(&scene_panel(settings, state, 0)).unwrap()["capture_key"].as_bool();
+        assert_eq!(flag(&settings, &state), Some(false));
+        state.event(&mut settings, "menu_key", 1.0);
+        assert_eq!(flag(&settings, &state), Some(true));
+        state.capture(&mut settings, &["Escape".into()]);
+        assert_eq!(flag(&settings, &state), Some(false));
+    }
 
     #[test]
     fn every_mod_has_a_card_with_a_display_name_and_a_known_category() {

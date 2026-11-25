@@ -95,6 +95,34 @@ impl Bind {
         key_slot_position(option).map(Self::Option)
     }
 
+    /// The key this control has in `defaults`.
+    fn default_key(self, defaults: &Settings) -> &str {
+        match self {
+            Self::Menu => &defaults.menu_key,
+            Self::Option(i) => defaults.key(key_slot_id(i).unwrap_or("")),
+            Self::Zoom(ZoomKey::Zoom) => &defaults.zoom.keys.zoom,
+            Self::Zoom(ZoomKey::StepIn) => &defaults.zoom.keys.step_in,
+            Self::Zoom(ZoomKey::StepOut) => &defaults.zoom.keys.step_out,
+        }
+    }
+
+    /// Binds `key` here (an empty one unbinds), taking it from any other control that has it.
+    fn assign(self, settings: &mut Settings, key: &str) {
+        if !key.is_empty() {
+            // A key does one job: it leaves any option or zoom key that had it.
+            let own = if let Self::Option(i) = self { key_slot_id(i).unwrap_or("") } else { "" };
+            settings.keys.retain(|id, bound| id.as_str() == own || bound.as_str() != key);
+            settings.zoom.release(key);
+        }
+        match self {
+            // An empty menu key is refilled with Right Shift.
+            Self::Menu => settings.menu_key = key.to_owned(),
+            Self::Option(i) => settings.set_key(key_slot_id(i).unwrap_or(""), key),
+            Self::Zoom(zoom_key) => settings.zoom.set_key(zoom_key, key),
+        }
+        settings.sanitize();
+    }
+
     /// The menu control's id.
     fn id(self) -> &'static str {
         match self {
@@ -384,6 +412,11 @@ struct Edit {
 }
 
 impl PanelState {
+    /// The control id of the key being bound, if any.
+    pub fn binding_id(&self) -> Option<&'static str> {
+        self.capturing.map(Bind::id)
+    }
+
     /// Keys go to the mod: one is being bound or a number is being typed.
     pub fn is_capturing(&self) -> bool {
         self.capturing.is_some() || self.edit.is_some() || self.native_editing
@@ -1424,6 +1457,13 @@ impl PanelState {
             Value::Toggle(on) => f32::from(u8::from(on)),
             Value::Slider(v, ..) => v as f32,
             Value::Choice(at, _) => at as f32,
+            // A key goes back to its default, taking it from whatever else uses it.
+            Value::Key(_) => {
+                let Some(bind) = Bind::from_id(id) else { return Effect::default() };
+                self.capturing = None;
+                bind.assign(settings, bind.default_key(&defaults));
+                return Effect { save: true, republish: true, rebind: true };
+            }
             _ => return Effect::default(),
         };
         self.apply(settings, id, number).merge(Effect { save: true, republish: true, ..Effect::default() })
@@ -1899,8 +1939,8 @@ impl PanelState {
         self.toast(&format!("Zoom: {name} preset applied. Done!"));
     }
 
-    /// While a key is being rebound, the next key pressed becomes it. Escape cancels the menu
-    /// key and clears an option's key.
+    /// While a key is being rebound, the next key pressed becomes it. Escape, Backspace or Delete
+    /// unbinds the key.
     #[inline(never)]
     pub fn capture(&mut self, settings: &mut Settings, pressed: &[String]) -> Effect {
         let effect = self.capture_keys(settings, pressed);
@@ -1913,14 +1953,10 @@ impl PanelState {
             return Effect::default();
         };
         for key in pressed {
-            if key == "Escape" {
+            // Escape, Backspace and Delete unbind it (the page's capture flag keeps Escape from closing the menu).
+            if matches!(key.as_str(), "Escape" | "Backspace" | "Delete") {
                 self.capturing = None;
-                match bind {
-                    // Escape puts the menu key back to Right Shift (sanitising refills it).
-                    Bind::Menu => settings.menu_key.clear(),
-                    Bind::Option(i) => settings.set_key(key_slot_id(i).unwrap_or(""), ""),
-                    Bind::Zoom(zoom_key) => settings.zoom.set_key(zoom_key, ""),
-                }
+                bind.assign(settings, "");
                 return Effect { save: true, republish: true, rebind: true };
             }
             // Left click operates the panel, including the keycap that started the capture.
@@ -1928,21 +1964,7 @@ impl PanelState {
                 continue;
             }
             if valid_key(key) {
-                match bind {
-                    Bind::Menu => settings.menu_key = key.clone(),
-                    Bind::Option(i) => {
-                        let option = key_slot_id(i).unwrap_or("");
-                        // A key toggles one option: take it from any other.
-                        settings.keys.retain(|id, bound| id.as_str() == option || bound.as_str() != key.as_str());
-                        settings.set_key(option, key);
-                    }
-                    Bind::Zoom(zoom_key) => {
-                        // Likewise for the zoom: the key leaves any option that had it.
-                        settings.keys.retain(|_, bound| bound.as_str() != key.as_str());
-                        settings.zoom.set_key(zoom_key, key);
-                    }
-                }
-                settings.sanitize();
+                bind.assign(settings, key);
                 self.capturing = None;
                 return Effect { save: true, republish: true, rebind: true };
             }
@@ -2827,7 +2849,7 @@ mod tests {
         assert!(state.capture(&mut settings, &["KeyG".into()]).rebind);
         assert_eq!((settings.zoom.keys.step_in.as_str(), settings.key("borders")), ("KeyG", ""));
         state.event(&mut settings, "zoom_step_in", 1.0);
-        state.capture(&mut settings, &["Escape".into()]);
+        state.capture(&mut settings, &["Backspace".into()]);
         assert_eq!(settings.zoom.keys.step_in, "");
         // The other way round: an option's key is taken from the zoom.
         state.event(&mut settings, "key_borders", 1.0);
@@ -2906,9 +2928,36 @@ mod tests {
         assert_eq!(settings.key("borders"), "");
         assert_eq!(PanelState::option_for_key(&settings, "KeyB"), Some("hud_fps"));
         state.event(&mut settings, "key_hud_fps", 1.0);
-        state.capture(&mut settings, &["Escape".into()]);
+        state.capture(&mut settings, &["Backspace".into()]);
         assert_eq!(settings.key("hud_fps"), "");
         assert_eq!(PanelState::option_for_key(&settings, "KeyB"), None);
+    }
+
+    #[test]
+    fn a_key_resets_to_its_default_and_unbinds_without_escape() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        settings.set_key("hud_fps", "KeyB");
+        state.event(&mut settings, "key_hud_fps", 1.0);
+        state.capture(&mut settings, &["Escape".into()]);
+        assert_eq!(settings.key("hud_fps"), "", "Escape unbinds");
+        assert!(state.binding_id().is_none());
+        settings.set_key("hud_fps", "KeyB");
+        state.event(&mut settings, "key_hud_fps", 1.0);
+        assert_eq!(state.binding_id(), Some("key_hud_fps"));
+        assert!(state.capture(&mut settings, &["Delete".into()]).rebind);
+        assert_eq!(settings.key("hud_fps"), "");
+        // Reset puts a key back to its default, and any other control loses it.
+        settings.set_key("hud_fps", "KeyB");
+        let default = Settings::default().key("hud_fps").to_owned();
+        assert!(state.event(&mut settings, "key_hud_fps_reset", 1.0).rebind);
+        assert_eq!(settings.key("hud_fps"), default);
+        settings.menu_key = "KeyG".into();
+        state.event(&mut settings, "menu_key_reset", 1.0);
+        assert_eq!(settings.menu_key, "ShiftRight");
+        settings.zoom.set_key(ZoomKey::StepIn, "KeyJ");
+        state.event(&mut settings, "zoom_step_in_reset", 1.0);
+        assert_eq!(settings.zoom.keys.step_in, Settings::default().zoom.keys.step_in);
     }
 
     #[test]
@@ -2925,7 +2974,7 @@ mod tests {
         assert_eq!((settings.key("sw_pause"), settings.key("sw_reset")), ("", "KeyP"));
         assert_eq!(PanelState::option_for_key(&settings, "KeyP"), None, "an action key switches no option");
         state.event(&mut settings, "key_sw_reset", 1.0);
-        state.capture(&mut settings, &["Escape".into()]);
+        state.capture(&mut settings, &["Backspace".into()]);
         assert_eq!(settings.key("sw_reset"), "");
         // A dropdown opens its list, and a row of the list chooses.
         state.event(&mut settings, "speed_unit", 0.0);

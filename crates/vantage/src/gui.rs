@@ -407,6 +407,8 @@ impl Painter {
 
 /// The page's state between frames.
 pub struct GuiMenu {
+    /// The control whose key is being bound, which shows its prompt.
+    binding: Option<&'static str>,
     scroll: Spring,
     scroll_target: f32,
     /// The scroll bar's track and thumb on screen as last drawn, and where in the thumb a drag holds it.
@@ -495,6 +497,7 @@ const DRAG_START: f32 = 6.0;
 impl Default for GuiMenu {
     fn default() -> Self {
         Self {
+            binding: None,
             scroll: Spring::new(0.0, 22.0),
             scroll_target: 0.0,
             bar: None,
@@ -1374,6 +1377,7 @@ impl GuiMenu {
         let title = if sub_tabs && !page.element.is_empty() { page.element } else { page.title };
         let pane = self.shell(&mut d, title, tab, "Search options...", state.option_query());
         self.acts.clear();
+        self.binding = state.binding_id();
         let pane = if sub_tabs {
             let chip_h = px(28.0);
             let title_w = title.chars().count() as f32 * px(text::HEADING.size) * 0.56;
@@ -1562,8 +1566,9 @@ impl GuiMenu {
                 let n = self.acts.len();
                 self.acts.push(Act::Press(opt.id.to_owned()));
                 let hit = Hit::Act(n);
-                d.rect(pill, d.hot(hit, p.field, p.dim), Radii::all(px(RADII.xs)));
-                d.line(pill, key, px(text::SMALL.size), p.text, Align::Centre);
+                let waiting = self.binding == Some(opt.id);
+                d.rect(pill, if waiting { p.accent } else { d.hot(hit, p.field, p.dim) }, Radii::all(px(RADII.xs)));
+                d.line(pill, if waiting { "Press a key..." } else { key }, px(text::SMALL.size), if waiting { p.on_accent } else { p.text }, Align::Centre);
                 d.region(hit, pill);
                 control_left = pill.x;
             }
