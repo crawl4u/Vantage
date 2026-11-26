@@ -67,7 +67,7 @@ pub const KINDS: [(&str, Kind); 64] = [
     ("gp_nametags", Kind::Line("nametag")),
     ("gp_hit_on", Kind::Glyph),
     ("gp_blur_on", Kind::Line("droplet")),
-    ("gp_dmg_on", Kind::Line("heart")),
+    ("gp_dmg_on", Kind::Art(Art::Heart)),
     ("gp_wp_on", Kind::Preview),
     ("gp_no_hurt_cam", Kind::Line("pulse")),
     ("gp_toggle_sprint", Kind::Glyph),
