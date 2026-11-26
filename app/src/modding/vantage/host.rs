@@ -315,6 +315,82 @@ impl settings::Api for Frame<'_> {
         std::process::Command::new(opener).arg(&root).spawn().map(|_| ()).map_err(|e| e.to_string())
     }
 
+    fn profile_export(&mut self, name: &str) -> Result<String, String> {
+        use std::io::Write;
+        let folder = profile_file(self.settings_file, name, vantage::profile_store::SETTINGS_FILE)?;
+        let folder = folder.parent().ok_or("no such profile")?.to_path_buf();
+        let exports = profile_exchange(self.settings_file, "profile-exports");
+        std::fs::create_dir_all(&exports).map_err(|e| e.to_string())?;
+        let path = exports.join(format!("{name}.zip"));
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).map_err(|e| e.to_string())?);
+        for file in PROFILE_FILES {
+            if let Ok(bytes) = std::fs::read(folder.join(file)) {
+                zip.start_file(file, zip::write::SimpleFileOptions::default()).map_err(|e| e.to_string())?;
+                zip.write_all(&bytes).map_err(|e| e.to_string())?;
+            }
+        }
+        zip.finish().map_err(|e| e.to_string())?;
+        Ok(path.display().to_string())
+    }
+
+    fn profile_import(&mut self) -> Result<Vec<String>, String> {
+        use std::io::Read;
+        let imports = profile_exchange(self.settings_file, "profile-imports");
+        std::fs::create_dir_all(&imports).map_err(|e| e.to_string())?;
+        let root = profiles_root(self.settings_file);
+        let mut made = Vec::new();
+        let mut zips: Vec<PathBuf> = std::fs::read_dir(&imports)
+            .map_err(|e| e.to_string())?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip")))
+            .collect();
+        zips.sort();
+        for path in zips {
+            let Ok(file) = std::fs::File::open(&path) else { continue };
+            let Ok(mut archive) = zip::ZipArchive::new(file) else { continue };
+            // Only the profile's own files are read, from the top of the zip or from one folder in it, each of a sane size.
+            let mut found: Vec<(&str, Vec<u8>)> = Vec::new();
+            for index in 0..archive.len().min(64) {
+                let Ok(entry) = archive.by_index(index) else { continue };
+                let leaf = entry.name().rsplit('/').next().unwrap_or("").to_owned();
+                let Some(wanted) = PROFILE_FILES.iter().find(|file| **file == leaf) else { continue };
+                if entry.size() > 8 * 1024 * 1024 {
+                    continue;
+                }
+                let mut bytes = Vec::new();
+                if entry.take(8 * 1024 * 1024).read_to_end(&mut bytes).is_ok() {
+                    found.push((wanted, bytes));
+                }
+            }
+            if !found.iter().any(|(file, _)| *file == vantage::profile_store::SETTINGS_FILE) {
+                continue;
+            }
+            let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("Profile");
+            let mut name = vantage::profile_store::clean_name(stem);
+            if name.is_empty() {
+                name = "Profile".to_owned();
+            }
+            let base = name.clone();
+            let mut n = 2;
+            while root.join(&name).exists() {
+                name = format!("{base} {n}");
+                n += 1;
+            }
+            if !vantage::profile_store::valid_name(&name) {
+                continue;
+            }
+            let folder = root.join(&name);
+            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+            for (file, bytes) in found {
+                std::fs::write(folder.join(file), bytes).map_err(|e| e.to_string())?;
+            }
+            // Taken in once: the zip moves aside so the next import does not make it again.
+            let _ = std::fs::rename(&path, path.with_extension("zip.imported"));
+            made.push(name);
+        }
+        Ok(made)
+    }
+
     fn profile_rename(&mut self, from: &str, to: &str) -> Result<(), String> {
         let from = profile_file(self.settings_file, from, vantage::profile_store::SETTINGS_FILE)?;
         let to = profile_file(self.settings_file, to, vantage::profile_store::SETTINGS_FILE)?;
@@ -326,13 +402,23 @@ impl settings::Api for Frame<'_> {
 }
 
 /// The folder holding every profile: `profiles` beside the settings file.
+/// The files a profile's folder holds, which are the ones a zip carries.
+const PROFILE_FILES: [&str; 3] = [vantage::profile_store::SETTINGS_FILE, vantage::profile_store::META_FILE, vantage::profile_store::CONTROLS_FILE];
+
+/// A folder beside the settings file where profile zips are written or picked up.
+fn profile_exchange(settings_file: &std::path::Path, folder: &str) -> PathBuf {
+    settings_file.parent().map_or_else(|| PathBuf::from(folder), |dir| dir.join(folder))
+}
+
 fn profiles_root(settings_file: &std::path::Path) -> PathBuf {
     settings_file.parent().map_or_else(|| PathBuf::from("profiles"), |dir| dir.join("profiles"))
 }
 
 /// A file of a profile's folder, for a name and file that cannot reach outside the profiles folder.
 fn profile_file(settings_file: &std::path::Path, name: &str, file: &str) -> Result<PathBuf, String> {
-    if !vantage::profile_store::valid_name(name) || !matches!(file, vantage::profile_store::SETTINGS_FILE | vantage::profile_store::META_FILE) {
+    if !vantage::profile_store::valid_name(name)
+        || !matches!(file, vantage::profile_store::SETTINGS_FILE | vantage::profile_store::META_FILE | vantage::profile_store::CONTROLS_FILE)
+    {
         return Err("not a profile file".to_owned());
     }
     Ok(profiles_root(settings_file).join(name).join(file))

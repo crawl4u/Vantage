@@ -873,6 +873,29 @@ pub mod settings {
         fn profile_open_folder(&mut self) -> Result<(), String> {
             Err("not available in the native client yet".to_owned())
         }
+        /// Packs a profile's folder into a zip beside the profiles and returns where it was written.
+        fn profile_export(&mut self, name: &str) -> Result<String, String> {
+            let _ = name;
+            Err("not available in the native client yet".to_owned())
+        }
+        /// Makes a profile of every zip waiting in the imports folder and returns their names.
+        fn profile_import(&mut self) -> Result<Vec<String>, String> {
+            Err("not available in the native client yet".to_owned())
+        }
+    }
+
+    pub fn profile_export(name: &str) -> Result<String, String> {
+        #[cfg(target_arch = "wasm32")]
+        { let _ = name; Err("profile folders are not available here".to_owned()) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::profile_export(host, name)) }
+    }
+
+    pub fn profile_import() -> Result<Vec<String>, String> {
+        #[cfg(target_arch = "wasm32")]
+        { Err("profile folders are not available here".to_owned()) }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::profile_import(host)) }
     }
 
     pub fn profile_open_folder() -> Result<(), String> {

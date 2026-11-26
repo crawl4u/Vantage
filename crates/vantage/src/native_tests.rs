@@ -7,6 +7,9 @@ use mod_api::handled_player_mod::Guest;
 #[derive(Default)]
 pub(crate) struct Recorder {
     /// Profile folders held in memory: folder name, then file name to text.
+    /// Profiles whose zips were written, and zips waiting to be imported (a name and its files).
+    pub(crate) exported: Vec<String>,
+    pub(crate) waiting: Vec<(String, std::collections::BTreeMap<String, String>)>,
     pub(crate) folders: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
     /// The player's bindings as the host would list them, and the writes asked of it.
     pub(crate) bindings: Vec<host::input::ActionBinding>,
@@ -67,6 +70,27 @@ impl settings::Api for Recorder {
 
     fn profile_remove(&mut self, name: &str) -> Result<(), String> {
         self.folders.remove(name).map(|_| ()).ok_or_else(|| "no such profile".to_owned())
+    }
+
+    fn profile_export(&mut self, name: &str) -> Result<String, String> {
+        if !self.folders.contains_key(name) {
+            return Err("no such profile".to_owned());
+        }
+        self.exported.push(name.to_owned());
+        Ok(format!("memory/{name}.zip"))
+    }
+
+    fn profile_import(&mut self) -> Result<Vec<String>, String> {
+        let mut made = Vec::new();
+        for (name, files) in std::mem::take(&mut self.waiting) {
+            let mut name = name;
+            while self.folders.contains_key(&name) {
+                name.push_str(" 2");
+            }
+            self.folders.insert(name.clone(), files);
+            made.push(name);
+        }
+        Ok(made)
     }
 
     fn profile_rename(&mut self, from: &str, to: &str) -> Result<(), String> {

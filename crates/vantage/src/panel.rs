@@ -1401,6 +1401,17 @@ impl PanelState {
         let count = self.profiles.len();
         let index_of = |prefix: &str| id.strip_prefix(prefix).and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < count);
         let mut effect = Effect { republish: true, ..Effect::default() };
+        if id == "prof_import" {
+            match crate::host::settings::profile_import() {
+                Ok(names) if names.is_empty() => self.toast("No profile zips were waiting. Put them in the folder that opened, then import again."),
+                Ok(names) => {
+                    self.reload_profiles();
+                    self.toast(&format!("Imported {}", names.join(", ")));
+                }
+                Err(error) => self.toast(&format!("The zips could not be imported: {error}")),
+            }
+            return Some(effect);
+        }
         if id == "prof_open" {
             if let Err(error) = crate::host::settings::profile_open_folder() {
                 self.toast(&format!("The profiles folder could not be opened: {error}"));
@@ -1481,6 +1492,12 @@ impl PanelState {
             let entry = self.profiles[n].clone();
             let icon = ((entry.icon as usize + 1) % crate::menu_prefs::PROFILE_ICONS) as u8;
             let _ = store::set_meta(&entry.name, &store::Meta { icon, ..entry.meta() });
+        } else if let Some(n) = index_of("prof_export_") {
+            let name = self.profiles[n].name.clone();
+            match crate::host::settings::profile_export(&name) {
+                Ok(path) => self.toast(&format!("Saved {path}")),
+                Err(error) => self.toast(&format!("The profile could not be exported: {error}")),
+            }
         } else if let Some(n) = index_of("prof_key_") {
             // A press on the key starts binding it; a second press cancels.
             let name = self.profiles[n].name.clone();
@@ -3414,6 +3431,33 @@ mod tests {
             let plain = state.profile_entries().iter().position(|e| e.name == "Plain").unwrap();
             state.event(&mut settings, &format!("prof_apply_{plain}"), 1.0);
             assert!(state.take_control_writes(8).is_empty());
+        });
+    }
+
+    #[test]
+    fn a_profile_can_be_exported_as_a_zip_and_zips_waiting_become_profiles() {
+        let mut host = crate::native_tests::Recorder::default();
+        let mut files = std::collections::BTreeMap::new();
+        files.insert(crate::profile_store::SETTINGS_FILE.to_owned(), Settings::default().to_json());
+        host.waiting.push(("Ranked".to_owned(), files.clone()));
+        host.waiting.push(("Scrims".to_owned(), files));
+        crate::host::scope(&mut host, || {
+            let mut settings = Settings::default();
+            let mut state = PanelState::default();
+            state.work(&mut settings);
+            state.field(&mut settings, "prof_new", "Ranked", true);
+            state.event(&mut settings, "prof_create", 1.0);
+            // Exporting asks the host to pack the profile and says where the zip went.
+            state.event(&mut settings, "prof_export_0", 1.0);
+            assert!(state.toast_text.contains("memory/Ranked.zip"), "{}", state.toast_text);
+            // A zip that was dropped in the imports folder becomes a profile, taking another name if one is taken.
+            state.event(&mut settings, "prof_import", 1.0);
+            state.work(&mut settings);
+            let names: Vec<String> = state.profile_entries().iter().map(|entry| entry.name.clone()).collect();
+            assert!(names.contains(&"Ranked 2".to_owned()) && names.contains(&"Scrims".to_owned()), "{names:?}");
+            // With nothing waiting it says so.
+            state.event(&mut settings, "prof_import", 1.0);
+            assert!(state.toast_text.contains("No profile zips"), "{}", state.toast_text);
         });
     }
 

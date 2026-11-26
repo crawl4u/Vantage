@@ -1690,7 +1690,17 @@ impl GuiMenu {
         d.rect(open, d.hot(hit, p.raised, p.dim), Radii::all(px(RADII.xs)));
         d.line(open, folder, px(text::SMALL.size), p.text, Align::Centre);
         d.region(hit, open);
-        let chip = Rect::new(open.x - px(space::XS) - sw, top, sw, chip_h);
+        // Making profiles of the zips put in the imports folder.
+        let zips = "Import zips";
+        let zw = zips.chars().count() as f32 * px(text::SMALL.size) * 0.6 + px(28.0);
+        let import = Rect::new(open.x - px(space::XS) - zw, top, zw, chip_h);
+        let at = self.acts.len();
+        self.acts.push(Act::Press("prof_import".to_owned()));
+        let hit = Hit::Act(at);
+        d.rect(import, d.hot(hit, p.raised, p.dim), Radii::all(px(RADII.xs)));
+        d.line(import, zips, px(text::SMALL.size), p.text, Align::Centre);
+        d.region(hit, import);
+        let chip = Rect::new(import.x - px(space::XS) - sw, top, sw, chip_h);
         let at = self.acts.len();
         self.acts.push(Act::Press("prof_controls".to_owned()));
         let hit = Hit::Act(at);
@@ -1838,6 +1848,7 @@ impl GuiMenu {
             (if menu.starred { "Remove favorite" } else { "Favorite" }.to_owned(), format!("prof_star_{n}"), true),
             ("Clone".to_owned(), format!("prof_clone_{n}"), true),
             ("Share code".to_owned(), format!("prof_share_{n}"), true),
+            ("Export as zip".to_owned(), format!("prof_export_{n}"), true),
             ("Delete".to_owned(), format!("prof_delete_{n}"), true),
         ];
         self.draw_item_menu(d, menu.at, items);
