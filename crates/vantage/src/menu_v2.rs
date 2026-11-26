@@ -702,7 +702,7 @@ fn is_chrome(id: &str) -> bool {
 }
 
 /// The mod whose settings page is `tab`: its switch id, when a card's settings button opens that tab.
-fn mod_of_tab(tab: usize) -> Option<&'static str> {
+pub(crate) fn mod_of_tab(tab: usize) -> Option<&'static str> {
     let wanted = TAB_IDS.get(tab)?;
     open_ids().iter().position(|id| id == wanted).map(|i| MODS[i].0)
 }

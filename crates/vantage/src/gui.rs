@@ -2159,10 +2159,14 @@ impl GuiMenu {
         self.row_rects.clear();
         self.pointer_local = input.pointer.map(|p| Vec2::new(p.x - d.origin.x, p.y - d.origin.y));
         self.binding = state.binding_id();
-        let pane = if sub_tabs {
-            let chip_h = px(28.0);
+        // The page of a mod, an element or an effect says who made it, after its title.
+        let effect_page = self.virt.is_some_and(|n| (menu_v2::EFFECT_PAGE..menu_v2::EFFECT_PAGE + menu_v2::EFFECT_CARDS.len()).contains(&n));
+        if sub_tabs || effect_page || (self.virt.is_none() && menu_v2::mod_of_tab(tab).is_some()) {
             let title_w = title_em(title) * px(text::HEADING.size);
             d.line(Rect::new(pane[0] + px(space::XXL) + title_w + px(10.0), px(space::XL), px(120.0), px(28.0)), "by Vantage", px(text::CAPTION.size), p.muted, Align::Start);
+        }
+        let pane = if sub_tabs {
+            let chip_h = px(28.0);
             let mut x = pane[0];
             for (target, name, glyph) in [(2, "Style", Art::Paintbrush), (1, "Layout", Art::Hud)] {
                 let cw = name.chars().count() as f32 * px(text::LABEL.size) * 0.62 * 0.84 + px(46.0);
@@ -2879,6 +2883,28 @@ mod tests {
             menu.page_frame(&settings, &state, 4, input(None));
         }
         assert!(menu.jump.is_none(), "the glow is over");
+    }
+
+    #[test]
+    fn the_page_of_a_mod_or_an_effect_says_by_vantage_and_a_general_page_does_not() {
+        let says = |scene: &Scene| scene.primitives.iter().any(|primitive| matches!(primitive, Primitive::Text { text, .. } if text == "by Vantage"));
+        let settings = Settings::default();
+        let mut state = PanelState::default();
+        // The Zoom page.
+        state.event(&mut Settings::default(), "tab_4", 1.0);
+        let mut menu = GuiMenu::default();
+        let (scene, _) = menu.page_frame(&settings, &state, 4, input(None));
+        assert!(says(&scene), "a mod's own page");
+        // An effect's page.
+        let mut menu = GuiMenu::default();
+        menu.show_virtual(menu_v2::EFFECT_PAGE + 4);
+        let (scene, _) = menu.page_frame(&settings, &state, 6, input(None));
+        assert!(says(&scene), "an effect's page");
+        // The Keybinds page is the menu's own.
+        let mut menu = GuiMenu::default();
+        menu.show_virtual(101);
+        let (scene, _) = menu.page_frame(&settings, &state, 6, input(None));
+        assert!(!says(&scene));
     }
 
     #[test]
