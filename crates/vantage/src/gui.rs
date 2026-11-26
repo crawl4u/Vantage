@@ -501,6 +501,10 @@ pub struct GuiMenu {
     sort_slide: Spring,
     /// The page of the sidebar the toolkit draws itself that is open, if one is.
     virt: Option<usize>,
+    /// The option a search jumped to, by id, and how long ago: its row is scrolled into view and glows for a moment.
+    jump: Option<(String, f32)>,
+    /// Whether the page has been scrolled to the jumped option yet.
+    jump_scrolled: bool,
     /// The menu was asked to close and is animating out; the host closes it once it has.
     closing: bool,
     /// Whether the notifications popover is open, and how far it has opened.
@@ -593,6 +597,8 @@ impl Default for GuiMenu {
             hover_seen: None,
             sort_slide: Spring::new(0.0, 22.0),
             virt: None,
+            jump: None,
+            jump_scrolled: false,
             closing: false,
             notes_open: false,
             notes: Spring::new(0.0, 22.0),
@@ -641,6 +647,9 @@ fn number(v: f32, step: f32) -> String {
     let decimals = if step >= 1.0 || step <= 0.0 { 0 } else { (-step.log10()).ceil().clamp(0.0, 3.0) as usize };
     format!("{v:.decimals$}")
 }
+
+/// How long the option a search jumped to glows, in seconds.
+const JUMP_SECONDS: f32 = 2.6;
 
 /// The id prefix of the field that types a slider's number: the rest is the slider's own id.
 const NUM_PREFIX: &str = "num:";
@@ -825,6 +834,12 @@ impl GuiMenu {
         self.open.set_target(if self.closing { 0.0 } else { 1.0 });
         self.open.step(input.dt);
         self.clock += input.dt;
+        if let Some((_, age)) = self.jump.as_mut() {
+            *age += input.dt;
+            if *age > JUMP_SECONDS {
+                self.jump = None;
+            }
+        }
         self.page.set_target(1.0);
         self.page.step(input.dt);
         // With animations off the window is open or shut, and a page is there, at once.
@@ -993,6 +1008,10 @@ impl GuiMenu {
             for action in clicked {
                 match action {
                     // An effect's card shows that effect's page, as a sidebar entry shows its page.
+                    Action::Event(id) if id == format!("flt_{}", menu_v2::SEARCH_CHIP) => {
+                        self.virt = Some(menu_v2::SEARCH);
+                        actions.push(Action::Event("tab_6".to_owned()));
+                    }
                     Action::Event(id) if menu_v2::EFFECT_OPEN.contains(&id.as_str()) => {
                         let n = menu_v2::EFFECT_OPEN.iter().position(|open| *open == id).unwrap_or(0);
                         self.virt = Some(menu_v2::EFFECT_PAGE + n);
@@ -2029,6 +2048,15 @@ impl GuiMenu {
             self.prof_tab = tab.min(1);
             return Some(Vec::new());
         }
+        if let Some(rest) = id.strip_prefix("jump_") {
+            // A match of the option search: open its page and glow on its row.
+            let (tab, row) = rest.split_once(':')?;
+            let tab: usize = tab.parse().ok()?;
+            self.jump = Some((row.to_owned(), 0.0));
+            self.jump_scrolled = false;
+            self.virt = None;
+            return Some(vec![Action::Event(format!("tab_{tab}"))]);
+        }
         match id {
             "prof_to_codes" => {
                 self.virt = None;
@@ -2192,8 +2220,20 @@ impl GuiMenu {
             for opt in group.options {
                 let h = row_h(opt);
                 let row = Rect::new(view.x, y, view.w, h);
+                // The option a search jumped to is scrolled to once, and glows while it fades.
+                let glow = match &self.jump {
+                    Some((id, age)) if *id == opt.id.strip_prefix("choose_").unwrap_or(opt.id) => Some((1.0 - age / JUMP_SECONDS).clamp(0.0, 1.0)),
+                    _ => None,
+                };
+                if glow.is_some() && !self.jump_scrolled {
+                    self.jump_scrolled = true;
+                    self.scroll_target = (y + scroll - view.y - px(90.0)).max(0.0);
+                }
                 if row.bottom() >= view.y && row.y <= view.bottom() {
                     self.draw_row(&mut d, opt, row, input.dt, menu_v2::display(settings, state, opt.id) == menu_v2::Display::Shown);
+                    if let Some(glow) = glow {
+                        d.ring(row, Radii::all(px(RADII.sm)), 2.2, [p.accent[0], p.accent[1], p.accent[2], glow]);
+                    }
                 }
                 y += h + gap;
             }
@@ -2806,6 +2846,26 @@ mod tests {
         menu.page_frame(&settings, &state, 6, Input { pressed: true, held: true, ..input(Some(at)) });
         let (_, actions) = menu.page_frame(&settings, &state, 6, input(Some(at)));
         assert!(actions.iter().any(|a| matches!(a, Action::Event(id) if id == "prof_apply_0")), "{actions:?}");
+    }
+
+    #[test]
+    fn a_search_match_opens_its_page_and_the_row_glows_then_fades() {
+        let (settings, state, mut menu) = profiles_page();
+        let actions = menu.local_press("jump_4:zoom_smooth", None).expect("a jump is a page change");
+        assert_eq!(actions, vec![Action::Event("tab_4".to_owned())]);
+        assert_eq!(menu.virt, None);
+        assert_eq!(menu.jump.as_ref().map(|(id, _)| id.as_str()), Some("zoom_smooth"));
+        // The row is scrolled to once the page is built, and the glow runs out after a few seconds.
+        let mut state = state;
+        state.event(&mut Settings::default(), "tab_4", 1.0);
+        for _ in 0..3 {
+            menu.page_frame(&settings, &state, 4, input(None));
+        }
+        assert!(menu.jump_scrolled);
+        for _ in 0..400 {
+            menu.page_frame(&settings, &state, 4, input(None));
+        }
+        assert!(menu.jump.is_none(), "the glow is over");
     }
 
     #[test]

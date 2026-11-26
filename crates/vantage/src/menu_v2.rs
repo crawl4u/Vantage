@@ -82,6 +82,73 @@ pub const EFFECT_CARDS: [(&str, &str); 4] = [("fx_tint_on", "Damage tint"), ("fx
 pub const EFFECT_OPEN: [&str; 4] = ["open_fx_0", "open_fx_1", "open_fx_2", "open_fx_3"];
 /// The first of the effects' own pages, one for each of `EFFECT_CARDS`.
 pub const EFFECT_PAGE: usize = 109;
+/// The page of options that match what was typed in the Mods page's search.
+pub const SEARCH: usize = 113;
+/// The Mods page's extra chip that opens the option search, and its number.
+pub const SEARCH_CHIP: usize = 900;
+/// The pages whose options the search looks through: each mod's own page.
+const SEARCHED_PAGES: [usize; 19] = [3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 17];
+
+/// One option that matches a search: its page, the page's name, its name and its id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionHit {
+    pub tab: usize,
+    pub page: String,
+    pub label: String,
+    pub id: String,
+}
+
+/// The options of every mod's page whose name (or line of help) holds every word of `query`.
+#[must_use]
+pub fn search_options(settings: &Settings, state: &PanelState, query: &str) -> Vec<OptionHit> {
+    let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    for tab in SEARCHED_PAGES {
+        if tab == WAYPOINTS_PAGE {
+            continue;
+        }
+        with_page(settings, state, tab, &mut |view| {
+            for group in view.groups {
+                for opt in group.options {
+                    if matches!(opt.kind, options::Kind::Info) {
+                        continue;
+                    }
+                    let hay = format!("{} {} {}", opt.label, opt.help.unwrap_or(""), view.title).to_lowercase();
+                    if words.iter().all(|word| hay.contains(word.as_str())) {
+                        hits.push(OptionHit { tab, page: view.title.to_owned(), label: opt.label.to_owned(), id: opt.id.strip_prefix("choose_").unwrap_or(opt.id).to_owned() });
+                    }
+                }
+            }
+        });
+    }
+    hits.truncate(60);
+    hits
+}
+
+/// The page of options that match the search, a section for each page with a button that opens it on the option.
+fn search_view<R>(settings: &Settings, state: &PanelState, f: &mut dyn FnMut(&PageView<'_>) -> R) -> R {
+    let hits = search_options(settings, state, state.search_text());
+    let ids: Vec<String> = hits.iter().map(|hit| format!("jump_{}:{}", hit.tab, hit.id)).collect();
+    let opts: Vec<Opt<'_>> = hits.iter().zip(&ids).map(|(hit, id)| Opt { id, label: &hit.label, help: None, kind: options::Kind::Button { label: "Show" }, changed: false }).collect();
+    let mut groups: Vec<Group<'_>> = Vec::new();
+    let mut start = 0;
+    for end in 1..=opts.len() {
+        if end == opts.len() || hits[end].page != hits[start].page {
+            groups.push(Group { title: &hits[start].page, collapsed: false, options: &opts[start..end] });
+            start = end;
+        }
+    }
+    let title = format!("Options matching \"{}\"", state.search_text());
+    if groups.is_empty() {
+        let none = [Opt { id: "note", label: "No option matches. Try another word.", help: None, kind: options::Kind::Info, changed: false }];
+        let group = [Group { title: "No matches", collapsed: false, options: &none }];
+        return f(&PageView { title: &title, groups: &group, popup: None, picker: None, element: "", has_text: false });
+    }
+    f(&PageView { title: &title, groups: &groups, popup: None, picker: None, element: "", has_text: false })
+}
 
 /// The id of the card `id` names, a mod or an effect.
 #[must_use]
@@ -260,6 +327,9 @@ pub fn with_virtual<R>(settings: &Settings, state: &PanelState, page: usize, f: 
     if page == EFFECTS {
         return effects_view(settings, state, None, f);
     }
+    if page == SEARCH {
+        return search_view(settings, state, f);
+    }
     if (EFFECT_PAGE..EFFECT_PAGE + EFFECT_CARDS.len()).contains(&page) {
         return effects_view(settings, state, Some(page - EFFECT_PAGE), f);
     }
@@ -392,7 +462,11 @@ pub fn grid<'a>(settings: &'a Settings, panel_state: &'a PanelState) -> (Vec<Car
     let state = State { filter, sort: sort_of(panel_state.grid_sort()), query: panel_state.search_text(), custom: &custom };
     // The menu blur is a Preferences setting, not a mod of its own.
     let order: Vec<usize> = mods::visible(&cards, &state).into_iter().filter(|&i| cards[i].id != "gp_blur_on").collect();
-    let chips: Vec<(&'static str, usize)> = mods::chips(&cards, &CATEGORIES, filter).iter().map(|c| (c.label, chip_number(c.filter))).collect();
+    let mut chips: Vec<(&'static str, usize)> = mods::chips(&cards, &CATEGORIES, filter).iter().map(|c| (c.label, chip_number(c.filter))).collect();
+    // Typing in the search also offers the options of every mod that match it.
+    if !panel_state.search_text().trim().is_empty() {
+        chips.push(("Search options", SEARCH_CHIP));
+    }
     (cards, order, chips, panel_state.grid_filter(), panel_state.grid_sort())
 }
 
@@ -1241,6 +1315,29 @@ mod tests {
         let sections = |n: usize| with_virtual(&settings, &state, EFFECT_PAGE + n, &mut |v| v.groups.iter().map(|g| g.title.to_owned()).collect::<Vec<_>>());
         assert_eq!(sections(0), ["Damage tint"]);
         assert_eq!(sections(1), ["Motion blur"]);
+    }
+
+    #[test]
+    fn the_option_search_finds_options_of_every_mod_and_offers_itself_while_typing() {
+        let settings = Settings::default();
+        let mut state = PanelState::default();
+        let hits = search_options(&settings, &state, "smoothness");
+        assert!(hits.iter().any(|hit| hit.tab == 4 && hit.id == "zoom_smooth" && hit.page == "Zoom"), "{hits:?}");
+        let fog = search_options(&settings, &state, "thickness");
+        assert!(fog.iter().any(|hit| hit.id == "fx_fog_strength"), "the fog under the Weather changer is searched too");
+        assert!(search_options(&settings, &state, "   ").is_empty());
+        // The page lists the matches, a section for each page, each with a button that opens the option.
+        let (ids, titles) = {
+            let mut first = PanelState::default();
+            first.field(&mut Settings::default(), "module_search", "smoothness", true);
+            with_virtual(&settings, &first, SEARCH, &mut |view| (view.groups.iter().flat_map(|g| g.options.iter().map(|o| o.id.to_owned())).collect::<Vec<_>>(), view.groups.iter().map(|g| g.title.to_owned()).collect::<Vec<_>>()))
+        };
+        assert!(ids.iter().any(|id| id == "jump_4:zoom_smooth"), "{ids:?}");
+        assert!(titles.iter().any(|title| title == "Zoom"));
+        // The chip that opens it shows only once something is typed.
+        assert!(!grid(&settings, &state).2.iter().any(|(_, number)| *number == SEARCH_CHIP));
+        state.field(&mut Settings::default(), "module_search", "smooth", true);
+        assert!(grid(&settings, &state).2.iter().any(|(_, number)| *number == SEARCH_CHIP));
     }
 
     #[test]
