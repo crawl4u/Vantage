@@ -266,6 +266,9 @@ fn effects_view<R>(settings: &Settings, state: &PanelState, only: Option<usize>,
         .collect();
     let mut groups: Vec<Group<'_>> = Vec::new();
     let mut start = 0;
+    // An effect's own page ends with a button that puts its settings back to their defaults.
+    let reset_id = only.map(|n| format!("fx_reset_{n}"));
+    let reset_opt: Vec<Opt<'_>> = reset_id.iter().map(|id| Opt { id, label: "Reset to defaults", help: Some("Puts this effect's settings back to how they start. Its switch stays as it is."), kind: options::Kind::Button { label: "Reset" }, changed: false }).collect();
     for end in 1..=FX.len() {
         if end == FX.len() || FX[end].section != FX[start].section {
             // An effect's own page lists its section alone.
@@ -274,6 +277,9 @@ fn effects_view<R>(settings: &Settings, state: &PanelState, only: Option<usize>,
             }
             start = end;
         }
+    }
+    if !reset_opt.is_empty() {
+        groups.push(Group { title: "Defaults", collapsed: false, options: &reset_opt });
     }
     let popup = state.open_choice().and_then(|id| match crate::panel::value(settings, state, id) {
         Value::Choice(selected, names) => Some(options::Popup { title: "Colour", options: names, selected: selected.min(names.len().saturating_sub(1)) }),
@@ -1318,7 +1324,7 @@ mod tests {
         let state = PanelState::default();
         for (n, (_, name)) in EFFECT_CARDS.iter().enumerate() {
             let titles = with_virtual(&settings, &state, EFFECT_PAGE + n, &mut |view| view.groups.iter().map(|g| g.title.to_owned()).collect::<Vec<_>>());
-            assert_eq!(titles, [*name], "the page of {name}");
+            assert_eq!(titles, [*name, "Defaults"], "the page of {name}, and its reset");
         }
     }
 
@@ -1333,8 +1339,8 @@ mod tests {
         assert!(!cards(&settings, &state).iter().any(|card| card.id.starts_with("fx_fog")));
         // Each effect's own page lists its section alone.
         let sections = |n: usize| with_virtual(&settings, &state, EFFECT_PAGE + n, &mut |v| v.groups.iter().map(|g| g.title.to_owned()).collect::<Vec<_>>());
-        assert_eq!(sections(0), ["Damage tint"]);
-        assert_eq!(sections(1), ["Motion blur"]);
+        assert_eq!(sections(0), ["Damage tint", "Defaults"]);
+        assert_eq!(sections(1), ["Motion blur", "Defaults"]);
     }
 
     #[test]

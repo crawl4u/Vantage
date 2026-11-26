@@ -1187,7 +1187,14 @@ impl PanelState {
             return self.handle(settings, "tab_0", 1.0);
         }
         // The redesigned pages: a choice steps to its next value, and Reset restores an option's default.
-        if let Some(real) = id.strip_suffix("_reset").filter(|real| !real.is_empty() && CONTROLS.iter().any(|c| c.1 == *real)) {
+        // An effect's whole page: its settings go back to their defaults, its switch stays.
+        if let Some(n) = id.strip_prefix("fx_reset_").and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < crate::menu_v2::EFFECT_CARDS.len()) {
+            let name = crate::menu_v2::EFFECT_CARDS[n].1;
+            settings.effects.reset_section(name);
+            self.toast(&format!("{name}: settings reset. Done!"));
+            return Effect { save: true, republish: true, ..Effect::default() };
+        }
+        if let Some(real) = id.strip_suffix("_reset").filter(|real| !real.is_empty() && (CONTROLS.iter().any(|c| c.1 == *real) || crate::effects::EffectSettings::is_control(real))) {
             return self.restore(settings, real);
         }
         // A key row's menu unbinds it.
@@ -2447,7 +2454,7 @@ pub(crate) fn value<'a>(s: &'a Settings, state: &'a PanelState, id: &str) -> Val
     // Fast paths for ids with no arm of their own below. The Mods page has about 350 controls, and these ids fell through
     // every arm and then three toggle tables, once each: that alone came close to a whole frame's fuel, and a page sent
     // in a busy frame ran out ("all fuel consumed by WebAssembly": the host quarantined the mod and the menu closed).
-    if id.starts_with("opt_") || id.starts_with("lay_") || id.starts_with("flt_") || id == "reset_mod" {
+    if id.starts_with("opt_") || id.starts_with("lay_") || id.starts_with("flt_") || id.starts_with("fx_reset_") || id == "reset_mod" {
         return Value::Button(None);
     }
     if let Some(option) = id.strip_prefix("key_") {
@@ -3432,6 +3439,38 @@ mod tests {
             state.event(&mut settings, &format!("prof_apply_{plain}"), 1.0);
             assert!(state.take_control_writes(8).is_empty());
         });
+    }
+
+    #[test]
+    fn an_effects_options_reset_one_by_one_and_all_at_once() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        let defaults = Settings::default();
+        // A row's Reset puts back the one option, for the new effects as for the old ones.
+        for (id, moved) in [("fx_vig_strength", 90.0), ("fx_grade_sat", 20.0), ("fx_sky_strength", 10.0), ("fx_tint_strength", 20.0), ("fx_fog_start", 80.0)] {
+            state.event(&mut settings, id, moved);
+            assert!(!same_value(&settings, &defaults, id), "{id} moved");
+            state.event(&mut settings, &format!("{id}_reset"), 1.0);
+            assert!(same_value(&settings, &defaults, id), "{id} is back");
+        }
+        // A page's button puts all of that effect's settings back and leaves its switch.
+        state.event(&mut settings, "fx_vig_on", 1.0);
+        state.event(&mut settings, "fx_vig_strength", 90.0);
+        state.event(&mut settings, "fx_vig_size", 20.0);
+        let effect = state.event(&mut settings, "fx_reset_2", 1.0);
+        assert!(effect.save);
+        assert!(same_value(&settings, &defaults, "fx_vig_strength") && same_value(&settings, &defaults, "fx_vig_size"));
+        assert!(settings.effects.vig_on, "the switch stays on");
+    }
+
+    fn same_value(a: &Settings, b: &Settings, id: &str) -> bool {
+        let state = PanelState::default();
+        match (value(a, &state, id), value(b, &state, id)) {
+            (crate::menu::Value::Toggle(x), crate::menu::Value::Toggle(y)) => x == y,
+            (crate::menu::Value::Slider(x, ..), crate::menu::Value::Slider(y, ..)) => (x - y).abs() < 1e-9,
+            (crate::menu::Value::Choice(x, _), crate::menu::Value::Choice(y, _)) => x == y,
+            _ => false,
+        }
     }
 
     #[test]

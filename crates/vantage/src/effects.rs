@@ -97,7 +97,7 @@ pub struct EffectSettings {
 
 impl Default for EffectSettings {
     fn default() -> Self {
-        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 100.0, grade_contrast: 100.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5] }
+        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 115.0, grade_contrast: 105.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5] }
     }
 }
 
@@ -200,6 +200,24 @@ impl EffectSettings {
         }
         use crate::handlers::{MUTE_CAVE, MUTE_FOOTSTEPS, MUTE_HURT, MUTE_MOBS, MUTE_WEATHER};
         [MUTE_FOOTSTEPS, MUTE_WEATHER, MUTE_MOBS, MUTE_HURT, MUTE_CAVE].into_iter().zip(self.snd_kinds).filter(|(_, on)| *on).fold(0, |bits, (bit, _)| bits | bit)
+    }
+
+    /// Puts every option of one section (an effect's name) back to its default, leaving its switch where it is.
+    pub fn reset_section(&mut self, section: &str) {
+        let defaults = Self::default();
+        for control in CONTROLS.iter().filter(|control| control.section == section) {
+            // The effect's own switch is the player's choice: a reset only restores its settings.
+            if control.kind == Kind::Toggle && control.label == section {
+                continue;
+            }
+            let number = match defaults.value(control.id) {
+                Some(Value::Toggle(on)) => f64::from(u8::from(on)),
+                Some(Value::Slider(value, ..)) => value,
+                Some(Value::Choice(at, _)) => at as f64,
+                _ => continue,
+            };
+            self.set(control.id, number);
+        }
     }
 
     /// Whether any effect is on.
@@ -434,5 +452,36 @@ mod tests {
         let s = EffectSettings { fog_on: true, fog_start: 100.0, fog_end: 20.0, ..EffectSettings::default() };
         let params = &Driver::default().wanted(&s)[0].1;
         assert!(params[1] > params[0]);
+    }
+}
+
+#[cfg(test)]
+mod reset_tests {
+    use super::*;
+
+    #[test]
+    fn a_section_goes_back_to_its_defaults_but_keeps_its_switch() {
+        let mut s = EffectSettings::default();
+        s.set("fx_vig_on", 1.0);
+        s.set("fx_vig_strength", 90.0);
+        s.set("fx_vig_size", 20.0);
+        s.set("fx_vig_color", 4.0);
+        s.set("fx_tint_strength", 10.0);
+        s.reset_section("Vignette");
+        let d = EffectSettings::default();
+        assert!(s.vig_on, "the switch stays as it was");
+        assert_eq!((s.vig_strength, s.vig_size, s.vig_colour), (d.vig_strength, d.vig_size, d.vig_colour));
+        assert_eq!(s.tint_strength, 10.0, "another effect is left alone");
+        // A section whose switch is not named like the section (Better Sounds' kinds) resets its kinds.
+        s.set("fx_snd_on", 1.0);
+        s.set("fx_snd_steps", 1.0);
+        s.reset_section("Better Sounds");
+        assert!(s.snd_on && s.snd_kinds == [false; 5]);
+    }
+
+    #[test]
+    fn colour_grading_starts_with_a_visible_default() {
+        let d = EffectSettings::default();
+        assert!(d.grade_sat > 100.0 || d.grade_contrast > 100.0);
     }
 }
