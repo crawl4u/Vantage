@@ -33,7 +33,7 @@ const fn slider(min: f64, max: f64, step: f64) -> Kind {
 }
 
 /// Every option, in page order.
-pub const CONTROLS: [Control; 22] = [
+pub const CONTROLS: [Control; 28] = [
     Control { id: "fx_fog_on", label: "Fog", help: "Fades the distance into a colour of your choice.", section: "Fog", kind: Kind::Toggle },
     Control { id: "fx_fog_start", label: "Starts at", help: "Blocks from you where the fog begins.", section: "Fog", kind: slider(0.0, 200.0, 2.0) },
     Control { id: "fx_fog_end", label: "Full at", help: "Blocks from you where the fog is as thick as it gets.", section: "Fog", kind: slider(8.0, 400.0, 4.0) },
@@ -56,6 +56,12 @@ pub const CONTROLS: [Control; 22] = [
     Control { id: "fx_sky_strength", label: "Strength (%)", help: "How much of the game's own sky is replaced.", section: "Custom sky", kind: slider(0.0, 100.0, 5.0) },
     Control { id: "fx_sky_top", label: "Top colour", help: "", section: "Custom sky", kind: Kind::Choice },
     Control { id: "fx_sky_bottom", label: "Horizon colour", help: "", section: "Custom sky", kind: Kind::Choice },
+    Control { id: "fx_snd_on", label: "Better Sounds", help: "Silences the kinds of sound you pick below.", section: "Better Sounds", kind: Kind::Toggle },
+    Control { id: "fx_snd_steps", label: "Footsteps", help: "Mutes the sound of anyone walking.", section: "Better Sounds", kind: Kind::Toggle },
+    Control { id: "fx_snd_weather", label: "Rain and thunder", help: "Mutes the sound of the weather.", section: "Better Sounds", kind: Kind::Toggle },
+    Control { id: "fx_snd_mobs", label: "Mob idle sounds", help: "Mutes the grunts and groans mobs make while idle.", section: "Better Sounds", kind: Kind::Toggle },
+    Control { id: "fx_snd_hurt", label: "Your hurt sound", help: "Mutes the sound you make when you take damage.", section: "Better Sounds", kind: Kind::Toggle },
+    Control { id: "fx_snd_cave", label: "Cave ambience", help: "Mutes the eerie sounds underground.", section: "Better Sounds", kind: Kind::Toggle },
 ];
 
 /// The screen effects' settings.
@@ -84,11 +90,14 @@ pub struct EffectSettings {
     pub sky_strength: f32,
     pub sky_top: usize,
     pub sky_bottom: usize,
+    pub snd_on: bool,
+    /// Which kinds of sound Better Sounds silences: footsteps, weather, mobs, your hurt sound, caves.
+    pub snd_kinds: [bool; 5],
 }
 
 impl Default for EffectSettings {
     fn default() -> Self {
-        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 100.0, grade_contrast: 100.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5 }
+        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 100.0, grade_contrast: 100.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5] }
     }
 }
 
@@ -109,6 +118,12 @@ impl EffectSettings {
             (Kind::Toggle, "fx_vig_on") => Value::Toggle(self.vig_on),
             (Kind::Toggle, "fx_grade_on") => Value::Toggle(self.grade_on),
             (Kind::Toggle, "fx_sky_on") => Value::Toggle(self.sky_on),
+            (Kind::Toggle, "fx_snd_on") => Value::Toggle(self.snd_on),
+            (Kind::Toggle, "fx_snd_steps") => Value::Toggle(self.snd_kinds[0]),
+            (Kind::Toggle, "fx_snd_weather") => Value::Toggle(self.snd_kinds[1]),
+            (Kind::Toggle, "fx_snd_mobs") => Value::Toggle(self.snd_kinds[2]),
+            (Kind::Toggle, "fx_snd_hurt") => Value::Toggle(self.snd_kinds[3]),
+            (Kind::Toggle, "fx_snd_cave") => Value::Toggle(self.snd_kinds[4]),
             (Kind::Toggle, _) => Value::Toggle(self.blur_on),
             (Kind::Choice, "fx_fog_color") => Value::Choice(self.fog_colour, &COLOUR_NAMES),
             (Kind::Choice, "fx_vig_color") => Value::Choice(self.vig_colour, &COLOUR_NAMES),
@@ -163,12 +178,28 @@ impl EffectSettings {
             "fx_grade_contrast" => self.grade_contrast = number(min, max),
             "fx_grade_bright" => self.grade_bright = number(min, max),
             "fx_sky_on" => self.sky_on = on,
+            "fx_snd_on" => self.snd_on = on,
+            "fx_snd_steps" => self.snd_kinds[0] = on,
+            "fx_snd_weather" => self.snd_kinds[1] = on,
+            "fx_snd_mobs" => self.snd_kinds[2] = on,
+            "fx_snd_hurt" => self.snd_kinds[3] = on,
+            "fx_snd_cave" => self.snd_kinds[4] = on,
             "fx_sky_strength" => self.sky_strength = number(min, max),
             "fx_sky_top" => self.sky_top = index,
             "fx_sky_bottom" => self.sky_bottom = index,
             _ => self.blur_strength = number(min, max),
         }
         true
+    }
+
+    /// The kinds of sound to silence, as the bits `handlers::MUTE_*`: none while Better Sounds is off.
+    #[must_use]
+    pub fn muted_sounds(&self) -> u8 {
+        if !self.snd_on {
+            return 0;
+        }
+        use crate::handlers::{MUTE_CAVE, MUTE_FOOTSTEPS, MUTE_HURT, MUTE_MOBS, MUTE_WEATHER};
+        [MUTE_FOOTSTEPS, MUTE_WEATHER, MUTE_MOBS, MUTE_HURT, MUTE_CAVE].into_iter().zip(self.snd_kinds).filter(|(_, on)| *on).fold(0, |bits, (bit, _)| bits | bit)
     }
 
     /// Whether any effect is on.

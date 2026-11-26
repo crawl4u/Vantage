@@ -519,6 +519,7 @@ impl GameplaySettings {
     /// What the host's event handlers should do (see `handlers.rs`).
     pub fn handler_config(&self) -> crate::handlers::Config {
         crate::handlers::Config {
+            muted: 0,
             no_cam_reset: self.nocam_on,
             no_swing_sounds: self.noswing_on,
             subtitles: false,

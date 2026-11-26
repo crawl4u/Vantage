@@ -16,6 +16,8 @@ pub struct Config {
     pub cps_limit: Option<u32>,
     /// Keep a note of the sounds that play, for Audio subtitles.
     pub subtitles: bool,
+    /// The kinds of sound Better Sounds silences, as bits of `MUTE_*`.
+    pub muted: u8,
 }
 
 /// Sound definitions that are the swing of an attack that did not land. Hit sounds (`attack.strong`,
@@ -25,6 +27,27 @@ const SWING_SOUNDS: [&str; 3] = ["game.player.attack.nodamage", "game.player.swi
 /// Whether a sound is the swing of an attack and should be dropped.
 pub fn is_swing_sound(name: &str) -> bool {
     SWING_SOUNDS.iter().any(|swing| name == *swing)
+}
+
+/// The kinds of sound Better Sounds can silence, as bits.
+pub const MUTE_FOOTSTEPS: u8 = 1;
+pub const MUTE_WEATHER: u8 = 2;
+pub const MUTE_MOBS: u8 = 4;
+pub const MUTE_HURT: u8 = 8;
+pub const MUTE_CAVE: u8 = 16;
+
+/// Whether a sound belongs to one of the kinds in `flags`. The names are Bedrock sound events; a server that plays a
+/// kind under another name is not matched until it is added here.
+pub fn is_muted(name: &str, flags: u8) -> bool {
+    if flags == 0 {
+        return false;
+    }
+    let steps = name.starts_with("step.") || name.contains(".step.") || name.ends_with(".step");
+    let weather = name.starts_with("ambient.weather.");
+    let mobs = name.starts_with("mob.") && (name.ends_with(".say") || name.ends_with(".idle") || name.ends_with(".ambient"));
+    let hurt = name == "game.player.hurt" || name == "game.player.hurt.drown" || name == "game.player.hurt.burn";
+    let cave = name.starts_with("ambient.cave");
+    (flags & MUTE_FOOTSTEPS != 0 && steps) || (flags & MUTE_WEATHER != 0 && weather) || (flags & MUTE_MOBS != 0 && mobs) || (flags & MUTE_HURT != 0 && hurt) || (flags & MUTE_CAVE != 0 && cave)
 }
 
 /// What an edge of the Attack or Use button is, as far as the limiter cares.
@@ -106,6 +129,18 @@ mod tests {
         assert!(is_swing_sound("game.player.attack.nodamage"));
         assert!(!is_swing_sound("game.player.attack.strong"));
         assert!(!is_swing_sound("game.player.attack.critical"));
+    }
+
+    #[test]
+    fn better_sounds_silence_only_the_kinds_asked_for() {
+        assert!(!is_muted("step.grass", 0));
+        assert!(is_muted("step.grass", MUTE_FOOTSTEPS) && !is_muted("step.grass", MUTE_WEATHER));
+        assert!(is_muted("ambient.weather.rain", MUTE_WEATHER) && is_muted("ambient.weather.thunder", MUTE_WEATHER));
+        assert!(is_muted("mob.zombie.say", MUTE_MOBS) && !is_muted("mob.zombie.hurt", MUTE_MOBS), "a mob's hurt sound is not its idle one");
+        assert!(is_muted("game.player.hurt", MUTE_HURT) && !is_muted("game.player.attack.strong", MUTE_HURT));
+        assert!(is_muted("ambient.cave", MUTE_CAVE));
+        assert!(is_muted("step.stone", MUTE_WEATHER | MUTE_FOOTSTEPS));
+        assert!(!is_muted("random.explode", u8::MAX), "an explosion is never one of these");
     }
 
     #[test]

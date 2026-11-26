@@ -526,7 +526,7 @@ thread_local! {
 
     /// What the event handlers do, copied from the settings every frame (the handlers cannot reach `STATE`'s host calls
     /// and run outside the frame), and the CPS limiter's memory.
-    static HANDLERS: std::cell::Cell<crate::handlers::Config> = const { std::cell::Cell::new(crate::handlers::Config { no_cam_reset: false, no_swing_sounds: false, cps_limit: None, subtitles: false }) };
+    static HANDLERS: std::cell::Cell<crate::handlers::Config> = const { std::cell::Cell::new(crate::handlers::Config { no_cam_reset: false, no_swing_sounds: false, cps_limit: None, subtitles: false, muted: 0 }) };
     /// The sounds the host announced since the frame last looked (Audio subtitles): the name and where it plays.
     static HEARD: RefCell<Vec<(String, Option<[f64; 3]>)>> = const { RefCell::new(Vec::new()) };
     /// Attacks the limiter let through since the CPS element last looked (it shows these while the limiter is on).
@@ -618,6 +618,10 @@ impl Guest for Mod {
     /// No swing sounds: cancels the sound of an attack that hit nothing.
     fn handle_sound(mut ctx: sound_handling::SoundContext) -> sound_handling::SoundContext {
         if HANDLERS.get().no_swing_sounds && crate::handlers::is_swing_sound(&ctx.name) {
+            ctx.cancelled = true;
+        }
+        // Better Sounds: the kinds of sound that were switched off.
+        if crate::handlers::is_muted(&ctx.name, HANDLERS.get().muted) {
             ctx.cancelled = true;
         }
         if HANDLERS.get().subtitles && !ctx.cancelled {
@@ -1011,6 +1015,7 @@ impl State {
     fn frame_body(&mut self) {
         let mut handlers = self.settings.gameplay.handler_config();
         handlers.subtitles = self.settings.is_on(Element::AudioSubtitles);
+        handlers.muted = self.settings.effects.muted_sounds();
         HANDLERS.set(handlers);
         self.read_controls();
         // A tab was pressed in an earlier frame: its page is the whole of this one.

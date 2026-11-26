@@ -68,7 +68,7 @@ pub(crate) fn teleport_rotation(rotation: crate::runtime::world::MovePlayerRotat
 /// Whether Vantage wants to see this frame's sounds (No swing sounds or Audio subtitles is on).
 pub(crate) fn wants_sounds() -> bool {
     let config = vantage::handler_config();
-    config.no_swing_sounds || config.subtitles
+    config.no_swing_sounds || config.subtitles || config.muted != 0
 }
 
 /// Offers bounded requests in order; excess or oversized requests play unhandled.
