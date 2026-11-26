@@ -33,7 +33,7 @@ const fn slider(min: f64, max: f64, step: f64) -> Kind {
 }
 
 /// Every option, in page order.
-pub const CONTROLS: [Control; 18] = [
+pub const CONTROLS: [Control; 22] = [
     Control { id: "fx_fog_on", label: "Fog", help: "Fades the distance into a colour of your choice.", section: "Fog", kind: Kind::Toggle },
     Control { id: "fx_fog_start", label: "Starts at", help: "Blocks from you where the fog begins.", section: "Fog", kind: slider(0.0, 200.0, 2.0) },
     Control { id: "fx_fog_end", label: "Full at", help: "Blocks from you where the fog is as thick as it gets.", section: "Fog", kind: slider(8.0, 400.0, 4.0) },
@@ -52,6 +52,10 @@ pub const CONTROLS: [Control; 18] = [
     Control { id: "fx_grade_sat", label: "Saturation (%)", help: "", section: "Colour grading", kind: slider(0.0, 200.0, 5.0) },
     Control { id: "fx_grade_contrast", label: "Contrast (%)", help: "", section: "Colour grading", kind: slider(50.0, 150.0, 5.0) },
     Control { id: "fx_grade_bright", label: "Brightness (%)", help: "", section: "Colour grading", kind: slider(50.0, 150.0, 5.0) },
+    Control { id: "fx_sky_on", label: "Custom sky", help: "Paints the sky in colours of your own where nothing is in front of it.", section: "Custom sky", kind: Kind::Toggle },
+    Control { id: "fx_sky_strength", label: "Strength (%)", help: "How much of the game's own sky is replaced.", section: "Custom sky", kind: slider(0.0, 100.0, 5.0) },
+    Control { id: "fx_sky_top", label: "Top colour", help: "", section: "Custom sky", kind: Kind::Choice },
+    Control { id: "fx_sky_bottom", label: "Horizon colour", help: "", section: "Custom sky", kind: Kind::Choice },
 ];
 
 /// The screen effects' settings.
@@ -76,11 +80,15 @@ pub struct EffectSettings {
     pub grade_sat: f32,
     pub grade_contrast: f32,
     pub grade_bright: f32,
+    pub sky_on: bool,
+    pub sky_strength: f32,
+    pub sky_top: usize,
+    pub sky_bottom: usize,
 }
 
 impl Default for EffectSettings {
     fn default() -> Self {
-        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 100.0, grade_contrast: 100.0, grade_bright: 100.0 }
+        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 100.0, grade_contrast: 100.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5 }
     }
 }
 
@@ -100,9 +108,12 @@ impl EffectSettings {
             (Kind::Toggle, "fx_tint_on") => Value::Toggle(self.tint_on),
             (Kind::Toggle, "fx_vig_on") => Value::Toggle(self.vig_on),
             (Kind::Toggle, "fx_grade_on") => Value::Toggle(self.grade_on),
+            (Kind::Toggle, "fx_sky_on") => Value::Toggle(self.sky_on),
             (Kind::Toggle, _) => Value::Toggle(self.blur_on),
             (Kind::Choice, "fx_fog_color") => Value::Choice(self.fog_colour, &COLOUR_NAMES),
             (Kind::Choice, "fx_vig_color") => Value::Choice(self.vig_colour, &COLOUR_NAMES),
+            (Kind::Choice, "fx_sky_top") => Value::Choice(self.sky_top, &COLOUR_NAMES),
+            (Kind::Choice, "fx_sky_bottom") => Value::Choice(self.sky_bottom, &COLOUR_NAMES),
             (Kind::Choice, _) => Value::Choice(self.tint_colour, &COLOUR_NAMES),
             (Kind::Slider { min, max, step }, _) => {
                 let current = match id {
@@ -115,6 +126,7 @@ impl EffectSettings {
                     "fx_grade_sat" => self.grade_sat,
                     "fx_grade_contrast" => self.grade_contrast,
                     "fx_grade_bright" => self.grade_bright,
+                    "fx_sky_strength" => self.sky_strength,
                     _ => self.blur_strength,
                 };
                 Value::Slider(f64::from(current), min, max, step)
@@ -150,6 +162,10 @@ impl EffectSettings {
             "fx_grade_sat" => self.grade_sat = number(min, max),
             "fx_grade_contrast" => self.grade_contrast = number(min, max),
             "fx_grade_bright" => self.grade_bright = number(min, max),
+            "fx_sky_on" => self.sky_on = on,
+            "fx_sky_strength" => self.sky_strength = number(min, max),
+            "fx_sky_top" => self.sky_top = index,
+            "fx_sky_bottom" => self.sky_bottom = index,
             _ => self.blur_strength = number(min, max),
         }
         true
@@ -158,7 +174,7 @@ impl EffectSettings {
     /// Whether any effect is on.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.fog_on || self.tint_on || self.blur_on || self.vig_on || self.grade_on
+        self.fog_on || self.tint_on || self.blur_on || self.vig_on || self.grade_on || self.sky_on
     }
 }
 
@@ -232,13 +248,28 @@ fn effect(uv: vec2<f32>) -> vec3<f32> {
 }
 "#;
 
+/// Custom sky: `param(0)` how much of the sky is replaced 0 to 1, `param(1..4)` the colour at the top of the screen and
+/// `param(4..7)` the colour at the horizon. Only pixels that show the sky (nothing in front of them) change.
+const SKY: &str = r#"
+fn effect(uv: vec2<f32>) -> vec3<f32> {
+    let color = scene(uv);
+    if depth(uv) < 0.99999 {
+        return color;
+    }
+    let t = smoothstep(0.0, 0.75, clamp(1.0 - uv.y, 0.0, 1.0));
+    let sky = mix(vec3<f32>(param(4u), param(5u), param(6u)), vec3<f32>(param(1u), param(2u), param(3u)), t);
+    return mix(color, sky, param(0u));
+}
+"#;
+
 /// The passes, in the order of `Driver::wanted`.
-pub const PASSES: [PassDef; 5] = [
+pub const PASSES: [PassDef; 6] = [
     PassDef { name: "vantage_fog", order: 10, depth: true, source: FOG },
     PassDef { name: "vantage_tint", order: 20, depth: false, source: TINT },
     PassDef { name: "vantage_blur", order: 30, depth: false, source: BLUR },
     PassDef { name: "vantage_vignette", order: 40, depth: false, source: VIGNETTE },
     PassDef { name: "vantage_grade", order: 50, depth: false, source: GRADE },
+    PassDef { name: "vantage_sky", order: 15, depth: true, source: SKY },
 ];
 
 /// How long the damage tint takes to fade, in seconds.
@@ -252,7 +283,7 @@ pub struct Driver {
     pub refused: bool,
     /// The combat events read so far, so a hurt is seen once.
     pub combat_after: u64,
-    sent: [Option<(bool, Vec<f32>)>; 5],
+    sent: [Option<(bool, Vec<f32>)>; 6],
     tint: f32,
 }
 
@@ -270,11 +301,13 @@ impl Driver {
 
     /// Each pass's switch and parameters for these settings.
     #[must_use]
-    pub fn wanted(&self, s: &EffectSettings) -> [(bool, Vec<f32>); 5] {
+    pub fn wanted(&self, s: &EffectSettings) -> [(bool, Vec<f32>); 6] {
         let colour = |index: usize| COLOURS[index.min(COLOURS.len() - 1)];
         let [fr, fg, fb] = colour(s.fog_colour);
         let [tr, tg, tb] = colour(s.tint_colour);
         let [vr, vg, vb] = colour(s.vig_colour);
+        let [sr, sg, sb] = colour(s.sky_top);
+        let [hr, hg, hb] = colour(s.sky_bottom);
         [
             (s.fog_on, vec![s.fog_start, s.fog_end.max(s.fog_start + 1.0), s.fog_strength / 100.0, fr, fg, fb]),
             (s.tint_on && self.tint > 0.0, vec![self.tint, tr, tg, tb, s.tint_strength / 100.0]),
@@ -282,6 +315,7 @@ impl Driver {
             (s.blur_on, vec![(s.blur_strength / 100.0).clamp(0.0, 1.0)]),
             (s.vig_on, vec![s.vig_strength / 100.0, s.vig_size / 100.0, vr, vg, vb]),
             (s.grade_on, vec![s.grade_sat / 100.0, s.grade_contrast / 100.0, s.grade_bright / 100.0]),
+            (s.sky_on, vec![s.sky_strength / 100.0, sr, sg, sb, hr, hg, hb]),
         ]
     }
 
@@ -354,14 +388,14 @@ mod tests {
     fn only_the_changes_are_sent() {
         let s = EffectSettings { fog_on: true, ..EffectSettings::default() };
         let mut driver = Driver::default();
-        assert_eq!(driver.changes(&s).len(), 5, "the first call tells every pass its state");
+        assert_eq!(driver.changes(&s).len(), 6, "the first call tells every pass its state");
         assert!(driver.changes(&s).is_empty(), "nothing changed");
         let thicker = EffectSettings { fog_strength: 90.0, ..s };
         let sent = driver.changes(&thicker);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, "vantage_fog");
         driver.reset();
-        assert_eq!(driver.changes(&thicker).len(), 5, "a reset sends everything again");
+        assert_eq!(driver.changes(&thicker).len(), 6, "a reset sends everything again");
     }
 
     #[test]

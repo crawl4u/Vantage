@@ -77,9 +77,9 @@ fn open_ids() -> &'static [String] {
 /// One card per mod, with its switch and favourite taken from `settings`.
 #[must_use]
 /// The screen effects, each a card of the Mods page beside the mods: its switch's id and its name. A card opens the Effects page.
-pub const EFFECT_CARDS: [(&str, &str); 4] = [("fx_tint_on", "Damage tint"), ("fx_blur_on", "Motion blur"), ("fx_vig_on", "Vignette"), ("fx_grade_on", "Colour grading")];
+pub const EFFECT_CARDS: [(&str, &str); 5] = [("fx_tint_on", "Damage tint"), ("fx_blur_on", "Motion blur"), ("fx_vig_on", "Vignette"), ("fx_grade_on", "Colour grading"), ("fx_sky_on", "Custom sky")];
 /// The open id of each effect's card, in the order of `EFFECT_CARDS`: the toolkit answers it by showing that effect's page.
-pub const EFFECT_OPEN: [&str; 4] = ["open_fx_0", "open_fx_1", "open_fx_2", "open_fx_3"];
+pub const EFFECT_OPEN: [&str; 5] = ["open_fx_0", "open_fx_1", "open_fx_2", "open_fx_3", "open_fx_4"];
 /// The first of the effects' own pages, one for each of `EFFECT_CARDS`.
 pub const EFFECT_PAGE: usize = 109;
 /// The page of options that match what was typed in the Mods page's search.
@@ -312,6 +312,9 @@ const DEPENDS_ON: &[(&str, &str)] = &[
     ("fx_grade_sat", "fx_grade_on"),
     ("fx_grade_contrast", "fx_grade_on"),
     ("fx_grade_bright", "fx_grade_on"),
+    ("fx_sky_strength", "fx_sky_on"),
+    ("fx_sky_top", "fx_sky_on"),
+    ("fx_sky_bottom", "fx_sky_on"),
 ];
 
 /// Whether option `id` is usable, from the switch it depends on.
@@ -1237,7 +1240,7 @@ mod tests {
             assert!(shown.iter().any(|id| id == control.id || *id == format!("choose_{}", control.id)), "{} is on the page", control.id);
         }
         let titles = with_virtual(&settings, &state, EFFECTS, &mut |view| view.groups.iter().map(|g| g.title.to_owned()).collect::<Vec<_>>());
-        assert_eq!(titles, ["Fog", "Damage tint", "Motion blur", "Vignette", "Colour grading"]);
+        assert_eq!(titles, ["Fog", "Damage tint", "Motion blur", "Vignette", "Colour grading", "Custom sky"]);
         assert_eq!(display(&settings, &state, "fx_fog_start"), Display::Disabled, "the fog's options wait for its switch");
         settings.effects.fog_on = true;
         assert_eq!(display(&settings, &state, "fx_fog_start"), Display::Shown);
