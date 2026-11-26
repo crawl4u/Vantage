@@ -33,7 +33,7 @@ pub const KINDS: [(&str, Kind); 64] = [
     ("fullbright", Kind::Art(Art::Sun)),
     ("hud_facing", Kind::Preview),
     ("gp_time_on", Kind::Art(Art::Moon)),
-    ("gp_weather_on", Kind::Art(Art::Cloud)),
+    ("gp_weather_on", Kind::Art(Art::CloudSun)),
     ("hud_food", Kind::Preview),
     ("hud_speed", Kind::Preview),
     ("hud_stopwatch", Kind::Preview),

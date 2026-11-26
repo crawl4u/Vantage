@@ -490,10 +490,12 @@ mod tests {
         // Registering again with the same shader changes nothing; an unknown pass cannot be updated.
         drawing.begin();
         let first = drawing.finish().expect("the registration publishes");
-        assert_eq!(first.output.passes.len(), 3, "a pass starts on until the mod updates it");
+        // A pass starts on until the mod updates it; the blur is the game's own and draws nothing here.
+        assert_eq!(first.output.passes.len(), vantage::effects::PASSES.len() - 1);
         assert!(drawing.update_pass("nope", true, &[]).is_err());
-        drawing.update_pass("vantage_tint", false, &[]).unwrap();
-        drawing.update_pass("vantage_blur", false, &[]).unwrap();
+        for def in vantage::effects::PASSES.iter().filter(|def| def.name != "vantage_fog") {
+            drawing.update_pass(def.name, false, &[]).unwrap();
+        }
         drawing.update_pass("vantage_fog", true, &[24.0, 96.0, 0.6, 0.5, 0.6, 0.9]).unwrap();
         drawing.begin();
         let on = drawing.finish().expect("switching passes publishes");

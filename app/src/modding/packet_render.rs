@@ -426,10 +426,11 @@ pub(super) fn publish_alone(
 ) {
     drawing.publish_blocks(scene);
     match native {
-        // Native Vantage has no primitives or passes of its own: its retained drawings and masks
-        // ride on the packet output.
-        Some(native) if !native.output.retained.is_empty() || !native.output.masks.is_empty() => {
+        // Native Vantage has no primitives of its own: its retained drawings and masks ride on the packet output,
+        // and its post passes (the screen effects) join the passes it has none of.
+        Some(native) if !native.output.retained.is_empty() || !native.output.masks.is_empty() || !native.output.passes.is_empty() => {
             let mut combined = drawing.output.clone();
+            combined.passes.extend(native.output.passes.iter().filter(|pass| combined.passes.iter().all(|kept| kept.name != pass.name)).cloned().collect::<Vec<_>>());
             combined.retained.extend(native.output.retained.iter().cloned());
             combined.masks = drawing
                 .output
@@ -447,6 +448,32 @@ pub(super) fn publish_alone(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_screen_effects_of_native_vantage_reach_a_scene_with_no_component_host() {
+        let mut scene = render_scene::ModRenderScene::default();
+        let drawing = Drawing::default();
+        let mut native = super::super::vantage::NativeRenderOutput::default();
+        native.output.passes.push(mod_render::Pass {
+            name: "vantage_vignette".to_owned(),
+            order: 40,
+            depth: false,
+            masks: Vec::new(),
+            source: "fn effect(uv: vec2<f32>) -> vec3<f32> { return scene(uv); }".into(),
+            shader: "".into(),
+            revision: mod_render::next_owner(),
+            enabled: true,
+            params: [0.0; mod_api::MAX_PASS_PARAMS],
+        });
+        publish_alone(&mut scene, &drawing, Some(&native));
+        assert_eq!(scene.passes.len(), 1, "the pass is drawn");
+        assert_eq!(scene.passes[0].name, "vantage_vignette");
+        // Without any, nothing is published.
+        let mut empty = render_scene::ModRenderScene::default();
+        publish_alone(&mut empty, &drawing, Some(&super::super::vantage::NativeRenderOutput::default()));
+        assert!(empty.passes.is_empty());
+    }
+
     /// Supplies the SDK's distant world-space geometry, independent of a GPU or game assets.
     fn scene() -> Arc<Scene> {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(

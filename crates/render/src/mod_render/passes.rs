@@ -572,6 +572,17 @@ pub(crate) fn mod_passes(
             gpu.pipeline(pass.revision, format),
             gpu.uniforms.get(&(view, pass.revision)),
         ) else {
+            if pass.enabled {
+                static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 12 {
+                    bevy::log::warn!(
+                        "VANTAGE_FX pass {} is on but not drawn: pipeline {} uniform {}",
+                        pass.name,
+                        gpu.pipeline(pass.revision, format).is_some(),
+                        gpu.uniforms.contains_key(&(view, pass.revision))
+                    );
+                }
+            }
             continue;
         };
         let mask_views: Option<Vec<_>> = pass
