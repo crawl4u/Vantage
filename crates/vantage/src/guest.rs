@@ -172,6 +172,8 @@ struct MonumentState {
 
 #[derive(Default)]
 struct State {
+    /// The page the menu was left on has been opened once this run (see `MenuPrefs::remember_page`).
+    page_restored: bool,
     /// The HUD editor was open last frame, so leaving it resets its panels once (and not every frame, which would end a drag or
     /// a typed field as soon as it started).
     was_moving: bool,
@@ -3036,6 +3038,19 @@ impl State {
             }
         }
         let mut effect = Effect::default();
+        // The first time the menu opens in a run it goes back to the page it was left on.
+        if controls.panel_open && !self.page_restored {
+            self.page_restored = true;
+            let (remember, page) = (self.settings.menu_prefs.remember_page, self.settings.menu_prefs.last_page);
+            if remember && page != 0 {
+                if page > crate::menu_v2::VIRTUAL_BASE {
+                    self.gui.show_virtual(page);
+                    effect = effect.merge(self.panel.event(&mut self.settings, "tab_6", 1.0));
+                } else if page < crate::menu_controls::TABS.len() {
+                    effect = effect.merge(self.panel.event(&mut self.settings, &format!("tab_{page}"), 1.0));
+                }
+            }
+        }
         if edit_hud {
             effect = effect.merge(self.panel.event(&mut self.settings, "move", 1.0));
         }
@@ -3111,6 +3126,13 @@ impl State {
                     self.gui.page_frame(&self.settings, &self.panel, tab, frame)
                 };
                 vantage_gui::bridge::publish(scene);
+                // The page that is open is kept, so the next run opens on it.
+                // An element's Layout and Style pages depend on which element was picked, so they are not kept.
+                let page = self.gui.virtual_page().unwrap_or(if matches!(tab, 1 | 2) { 0 } else { tab });
+                if !editing && self.settings.menu_prefs.remember_page && page != self.settings.menu_prefs.last_page && self.page_restored {
+                    self.settings.menu_prefs.last_page = page;
+                    effect = effect.merge(Effect { save: true, ..Effect::default() });
+                }
                 if !editing && self.gui.finished_closing() {
                     let _ = panel::close();
                 }

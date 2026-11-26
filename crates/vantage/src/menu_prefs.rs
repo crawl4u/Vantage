@@ -22,11 +22,15 @@ pub struct MenuPrefs {
     pub active_profile: Option<String>,
     /// A profile keeps the game's own key bindings too: saving one stores them and applying one restores them.
     pub separate_controls: bool,
+    /// The menu opens on the page it was left on, also after the game restarts.
+    pub remember_page: bool,
+    /// The page last open: a tab number, or a number from the toolkit's own pages (`menu_v2::VIRTUAL_BASE` up).
+    pub last_page: usize,
 }
 
 impl Default for MenuPrefs {
     fn default() -> Self {
-        Self { more_actions: true, animations: true, reduce_transparency: false, flipped: Vec::new(), profile_icons: Vec::new(), profile_stars: Vec::new(), active_profile: None, separate_controls: true }
+        Self { more_actions: true, animations: true, reduce_transparency: false, flipped: Vec::new(), profile_icons: Vec::new(), profile_stars: Vec::new(), active_profile: None, separate_controls: true, remember_page: true, last_page: 0 }
     }
 }
 
@@ -37,10 +41,11 @@ pub const MAX_FLIPPED: usize = 200;
 pub const PROFILE_ICONS: usize = 10;
 
 /// Each preference as (control id, name, help).
-pub const PREFS: [(&str, &str, &str); 3] = [
+pub const PREFS: [(&str, &str, &str); 4] = [
     ("pref_more_actions", "Show more actions button", "Shows the dots on a row under the pointer. A right click still opens the same menu."),
     ("pref_animations", "Animations", "Opens, closes and changes pages with a motion. Off shows each at once."),
     ("pref_reduce_transparency", "Reduce transparency", "Makes the panels solid instead of see-through."),
+    ("pref_remember_page", "Remember last page", "Opens the menu on the page you left it on, also after restarting the game."),
 ];
 
 impl MenuPrefs {
@@ -89,6 +94,7 @@ impl MenuPrefs {
             "pref_more_actions" => self.more_actions,
             "pref_animations" => self.animations,
             "pref_reduce_transparency" => self.reduce_transparency,
+            "pref_remember_page" => self.remember_page,
             _ => return None,
         })
     }
@@ -99,6 +105,7 @@ impl MenuPrefs {
             "pref_more_actions" => self.more_actions = on,
             "pref_animations" => self.animations = on,
             "pref_reduce_transparency" => self.reduce_transparency = on,
+            "pref_remember_page" => self.remember_page = on,
             _ => return false,
         }
         true

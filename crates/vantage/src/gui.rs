@@ -921,6 +921,17 @@ impl GuiMenu {
         }
     }
 
+    /// The toolkit's own page that is open, if one is.
+    #[must_use]
+    pub fn virtual_page(&self) -> Option<usize> {
+        self.virt
+    }
+
+    /// Shows one of the toolkit's own pages (the guest then moves the tab to the General page that carries it).
+    pub fn show_virtual(&mut self, page: usize) {
+        self.virt = Some(page);
+    }
+
     /// Whether a slider is being dragged.
     #[must_use]
     pub fn dragging(&self) -> bool {
