@@ -7,7 +7,7 @@ use std::f32::consts::PI;
 pub const STROKE: f32 = 1.9;
 
 /// The icons that can be asked for by name.
-pub const NAMES: [&str; 6] = ["camera", "map-pin", "sparkle", "nametag", "droplet", "pulse"];
+pub const NAMES: [&str; 7] = ["camera", "map-pin", "sparkle", "nametag", "droplet", "pulse", "heart"];
 
 /// Points of a circle of radius `r` about `(cx, cy)`, closed by repeating the first point.
 fn circle(cx: f32, cy: f32, r: f32) -> Vec<[f32; 2]> {
@@ -16,6 +16,18 @@ fn circle(cx: f32, cy: f32, r: f32) -> Vec<[f32; 2]> {
         let a = 2.0 * PI * i as f32 / STEPS as f32;
         [cx + r * a.cos(), cy + r * a.sin()]
     }).collect()
+}
+
+/// Points along the cubic Bezier curve through `p0`..`p3`, from the first to the last, `steps` of them after the start.
+fn cubic(p: [[f32; 2]; 4], steps: usize) -> Vec<[f32; 2]> {
+    (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32;
+            let u = 1.0 - t;
+            let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+            [0, 1].map(|axis| w[0] * p[0][axis] + w[1] * p[1][axis] + w[2] * p[2][axis] + w[3] * p[3][axis])
+        })
+        .collect()
 }
 
 /// A closed outline through `points`.
@@ -57,6 +69,24 @@ pub fn strokes(name: &str) -> Option<Vec<Vec<[f32; 2]>>> {
                 .collect();
             drop.insert(0, [12.0, 2.5]);
             vec![closed(&drop)]
+        }
+        // A heart drawn as four curves, so it has no corners but the tip and the notch: the lobes are round and each side
+        // runs down to the tip in one smooth sweep.
+        "heart" => {
+            let curves = [
+                [[12.0, 20.2], [12.0, 20.2], [3.2, 14.6], [3.2, 8.9]],
+                [[3.2, 8.9], [3.2, 5.9], [5.5, 3.9], [8.1, 3.9]],
+                [[8.1, 3.9], [9.8, 3.9], [11.2, 4.8], [12.0, 6.4]],
+                [[12.0, 6.4], [12.8, 4.8], [14.2, 3.9], [15.9, 3.9]],
+                [[15.9, 3.9], [18.5, 3.9], [20.8, 5.9], [20.8, 8.9]],
+                [[20.8, 8.9], [20.8, 14.6], [12.0, 20.2], [12.0, 20.2]],
+            ];
+            let mut outline: Vec<[f32; 2]> = Vec::new();
+            for curve in curves {
+                let points = cubic(curve, 28);
+                outline.extend_from_slice(if outline.is_empty() { &points } else { &points[1..] });
+            }
+            vec![outline]
         }
         // A zigzag across the grid: the view shaking.
         "pulse" => vec![vec![[2.5, 12.0], [6.0, 12.0], [8.5, 5.0], [12.0, 19.0], [15.5, 7.0], [18.0, 12.0], [21.5, 12.0]]],
