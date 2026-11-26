@@ -83,7 +83,9 @@ pub const EFFECT_OPEN: [&str; 6] = ["open_fx_0", "open_fx_1", "open_fx_2", "open
 /// The first of the effects' own pages, one for each of `EFFECT_CARDS`.
 pub const EFFECT_PAGE: usize = 109;
 /// The page of options that match what was typed in the Mods page's search.
-pub const SEARCH: usize = 113;
+pub const SEARCH: usize = 140;
+/// The effects' pages sit below the search page: a page number is one page.
+const _: () = assert!(EFFECT_PAGE + EFFECT_CARDS.len() <= SEARCH && PROFILES < EFFECT_PAGE);
 /// The Mods page's extra chip that opens the option search, and its number.
 pub const SEARCH_CHIP: usize = 900;
 /// The pages whose options the search looks through: each mod's own page.
@@ -1307,6 +1309,16 @@ mod tests {
         for card in &cards {
             assert!(!card.name.is_empty(), "{} has no name", card.id);
             assert!(CATEGORIES.contains(&card.category));
+        }
+    }
+
+    #[test]
+    fn every_effect_card_opens_a_page_with_its_own_section_alone() {
+        let settings = Settings::default();
+        let state = PanelState::default();
+        for (n, (_, name)) in EFFECT_CARDS.iter().enumerate() {
+            let titles = with_virtual(&settings, &state, EFFECT_PAGE + n, &mut |view| view.groups.iter().map(|g| g.title.to_owned()).collect::<Vec<_>>());
+            assert_eq!(titles, [*name], "the page of {name}");
         }
     }
 

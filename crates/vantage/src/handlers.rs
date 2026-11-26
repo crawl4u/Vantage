@@ -42,7 +42,9 @@ pub fn is_muted(name: &str, flags: u8) -> bool {
     if flags == 0 {
         return false;
     }
-    let steps = name.starts_with("step.") || name.contains(".step.") || name.ends_with(".step");
+    // A footstep is any sound with a step in its name: `step.grass`, `mob.zombie.step`, `block.stone.step` and the like,
+    // with or without a namespace in front.
+    let steps = name.split(['.', ':', '_']).any(|part| matches!(part, "step" | "steps" | "footstep" | "footsteps"));
     let weather = name.starts_with("ambient.weather.");
     let mobs = name.starts_with("mob.") && (name.ends_with(".say") || name.ends_with(".idle") || name.ends_with(".ambient"));
     let hurt = name == "game.player.hurt" || name == "game.player.hurt.drown" || name == "game.player.hurt.burn";
@@ -139,6 +141,8 @@ mod tests {
         assert!(is_muted("mob.zombie.say", MUTE_MOBS) && !is_muted("mob.zombie.hurt", MUTE_MOBS), "a mob's hurt sound is not its idle one");
         assert!(is_muted("game.player.hurt", MUTE_HURT) && !is_muted("game.player.attack.strong", MUTE_HURT));
         assert!(is_muted("ambient.cave", MUTE_CAVE));
+        assert!(is_muted("block.stone.step", MUTE_FOOTSTEPS) && is_muted("minecraft:step.grass", MUTE_FOOTSTEPS) && is_muted("mob.zombie.step", MUTE_FOOTSTEPS));
+        assert!(!is_muted("random.stepper", MUTE_FOOTSTEPS));
         assert!(is_muted("step.stone", MUTE_WEATHER | MUTE_FOOTSTEPS));
         assert!(!is_muted("random.explode", u8::MAX), "an explosion is never one of these");
     }

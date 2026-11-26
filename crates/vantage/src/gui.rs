@@ -648,6 +648,19 @@ fn number(v: f32, step: f32) -> String {
     format!("{v:.decimals$}")
 }
 
+/// The width of a title in ems, counted letter by letter: narrow letters, wide ones and capitals take their own share, so the
+/// text that follows the title keeps a gap after "Combo counter" as well as after "Fog".
+fn title_em(text: &str) -> f32 {
+    text.chars()
+        .map(|c| match c {
+            'i' | 'l' | 'j' | 't' | 'f' | 'r' | 'I' | ' ' | '.' | ',' | ':' | '\'' | '!' | '|' => 0.34,
+            'm' | 'w' | 'M' | 'W' => 0.95,
+            c if c.is_uppercase() => 0.78,
+            _ => 0.63,
+        })
+        .sum()
+}
+
 /// How long the option a search jumped to glows, in seconds.
 const JUMP_SECONDS: f32 = 2.6;
 
@@ -2148,7 +2161,7 @@ impl GuiMenu {
         self.binding = state.binding_id();
         let pane = if sub_tabs {
             let chip_h = px(28.0);
-            let title_w = title.chars().count() as f32 * px(text::HEADING.size) * 0.56;
+            let title_w = title_em(title) * px(text::HEADING.size);
             d.line(Rect::new(pane[0] + px(space::XXL) + title_w + px(10.0), px(space::XL), px(120.0), px(28.0)), "by Vantage", px(text::CAPTION.size), p.muted, Align::Start);
             let mut x = pane[0];
             for (target, name, glyph) in [(2, "Style", Art::Paintbrush), (1, "Layout", Art::Hud)] {
