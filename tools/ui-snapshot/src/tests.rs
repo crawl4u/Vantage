@@ -151,6 +151,7 @@ fn snapshot_settings_painter_samples_the_attached_original_artwork() {
                     title_artwork: None,
                     scrolls: &mut scrolls,
                     geometry: MenuGeometry::default(),
+                    covered: false,
                 },
                 &mut frame,
             )
