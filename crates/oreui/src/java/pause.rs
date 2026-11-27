@@ -45,7 +45,6 @@ struct Layout {
     /// The Skin Presets button under the character, and where the character stands.
     wardrobe: Rect,
     character: Rect,
-    toggle: Rect,
 }
 
 impl Layout {
@@ -78,7 +77,6 @@ impl Layout {
             quit: rect(left, 5.0, FULL),
             wardrobe: rect(stage, 4.0, stage_width),
             character: [stage, top, stage + stage_width, top + STEP * 3.5],
-            toggle: [width - 2.0 - 120.0, 2.0, width - 2.0, 2.0 + HEIGHT],
         }
     }
 }
@@ -135,7 +133,7 @@ pub(crate) fn draw(
             unit,
         )?;
     }
-    home::button_toggle(canvas, view, px(layout.toggle), unit)?;
+    home::button_toggle(canvas, view, size)?;
     canvas.end_focus_region(screen);
     let stage = px(layout.character);
     Ok(

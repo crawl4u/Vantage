@@ -52,16 +52,31 @@ The textures come from the player's own Java Edition install at runtime; none ar
 ## The Vantage style
 
 A third `menu_style`, the default for a new install. Its title screen (`crates/oreui/src/vantage_home.rs`) is
-drawn in the mod menu's look: rounded see-through buttons in a purple-edged glass, Poppins (the mod menu's
-face, `mod_panel_display`) for every label, the Vantage mark over its name above the column, a Quickplay panel of
-recent worlds and servers on the left, the character and account on the right. Every other screen is the Java
-one (`MenuStyle::java_screens`), so the style button cycles Bedrock, Java and Vantage. Rounded shapes come from
-`crates/oreui/src/rounded.rs`. The logo is `assets/branding/title.png`, made from the lockup in the logo pack
-(mark over name). Check the screen offline with `cargo run -p ui-snapshot -- --state vantage-home --out home.png`.
+drawn in the mod menu's look and laid out as OneClient lays out theirs: the Vantage logo over a column of
+Singleplayer, Multiplayer, Realms, and Settings beside Mods; a Quickplay heading with recent worlds and servers
+taken in turn on the left; the character (slowly turning) with the account button, Social and Skins on the right;
+four small square buttons at the top right (menu style, inbox, fullscreen, quit) and the Mod API square at the
+bottom centre, each naming itself on hover; the mark, name and version at the bottom left. Every label is white
+Poppins (the mod menu's face, `mod_panel_display`). Controls are dark glass fading to transparent with a thick
+outline fading the same way, lifting toward white under the pointer. Every other screen is the Java one
+(`MenuStyle::java_screens`), and the style square sits in the same corner spot on the Java and Bedrock home and pause
+screens (`vantage_home::draw_style_square`), cycling Bedrock, Java and Vantage.
 
-Not built yet: a blurred panorama behind the title (the panorama shader and its uniform are shared with the
-launcher and crash windows), and the big Mods button opening the mod menu itself over the title (the menu
-panel is closed while a launcher screen is up); until then it opens the list of mod files like the small button.
+- **Shapes:** rounded glass and icons come from the mod menu's tessellation (`vantage-gui`) through
+  `crates/oreui/src/rounded.rs`. The logo is geometry too (`vantage-gui/src/logo.rs`, generated into `logo_art.rs`
+  by `tools/vantage-brand/gen_logo_art.py` from `tools/vantage-brand/logo/`), with a one-shape-per-outline shadow, so
+  it is smooth at any size. `assets/branding/title.png` remains for the other styles.
+- **Panorama:** the shared panorama shader blurs and dims the title's background (`PanoramaView::blur`); only the
+  Vantage home asks for it.
+- **Mods button:** it sends the Vantage mod the same press as the touch Menu button (`MenuAction::OpenModMenu`); the
+  mod menu opens over the title, which draws nothing while it is open. Mod menus may open over launcher screens; the
+  screen beneath ignores input meanwhile.
+- **Account list:** the account button drops a list (`MenuAction::ToggleAccountMenu`) of saved accounts and
+  "Add account".
+- **Offline check:** `cargo run -p ui-snapshot -- --state vantage-home --out home.png`.
+
+Not built: fading the character in and out as OneClient does (the character renderer has no transparency), and the
+Host World button.
 
 ## Requirements (from the owner)
 

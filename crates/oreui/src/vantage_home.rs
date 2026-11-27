@@ -219,6 +219,24 @@ fn recent(view: &MenuView) -> Vec<Recent> {
     rows
 }
 
+/// Draws the menu-style switch as the Vantage title does, in the same spot, for the other styles' home and pause screens.
+pub(crate) fn draw_style_square(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2]) -> Result<(), PaintError> {
+    let layout = Layout::new(size[0], size[1], logo::SIZE[0] / logo::SIZE[1]);
+    let (index, value) = view.settings_options.menu_style_switch();
+    let previous_face = canvas.face_name.replace(MENU_FACE);
+    let result = (|| {
+        let s = layout.scale;
+        let hovered = square(canvas, view, layout.corner[0], Art::Creeper, MenuAction::SettingsOption(index, value), s, false)?;
+        if hovered {
+            let name = format!("Menu style: {}", view.settings_options.menu_style().label());
+            tooltip(canvas, layout.corner[0], &name, s, false, size[0])?;
+        }
+        Ok(())
+    })();
+    canvas.face_name = previous_face;
+    result
+}
+
 /// Draws the Vantage title and returns where the player's character stands for the adapter to draw.
 pub(crate) fn draw(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2]) -> Result<Option<CharacterPreview>, PaintError> {
     let layout = Layout::new(size[0], size[1], logo::SIZE[0] / logo::SIZE[1]);

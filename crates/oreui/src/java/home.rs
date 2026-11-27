@@ -44,7 +44,6 @@ struct Layout {
     skins: Rect,
     /// Where the player's character stands, right of the column.
     character: Rect,
-    toggle: Rect,
     version: [f32; 2],
     /// The splash text's pivot: 123 right of the middle and 69 down.
     splash: [f32; 2],
@@ -73,7 +72,6 @@ impl Layout {
             left: [0.0, 1.0, 2.0].map(|k| rect(EDGE, j + STEP * k, side, HEIGHT)),
             skins: rect(stage, j + 70.0, stage_width, HEIGHT),
             character: rect(stage, j - 4.0, stage_width, 70.0),
-            toggle: rect(width - EDGE - 120.0, EDGE, 120.0, HEIGHT),
             version: [EDGE, height - 10.0],
             splash: [centre + 123.0, 69.0],
         }
@@ -157,7 +155,7 @@ fn draw_screen(
         size,
         unit,
     )?;
-    button_toggle(canvas, view, px(layout.toggle), unit)?;
+    button_toggle(canvas, view, size)?;
     canvas.end_focus_region(screen);
     let stage = px(layout.character);
     Ok(
@@ -270,24 +268,13 @@ fn footer(
     Ok(())
 }
 
-/// The corner button that switches back to the Bedrock style, drawn as a Java button.
+/// The corner square that switches to the next menu style: the same small square, in the same spot, on every style.
 pub(super) fn button_toggle(
     canvas: &mut Canvas<'_>,
     view: &MenuView,
-    bounds: Rect,
-    unit: f32,
+    size: [f32; 2],
 ) -> Result<(), PaintError> {
-    let options = &view.settings_options;
-    let (index, value) = options.menu_style_switch();
-    let label = format!("Menu style: {}", options.menu_style().label());
-    button::draw(
-        canvas,
-        view,
-        bounds,
-        &label,
-        Some(MenuAction::SettingsOption(index, value)),
-        unit,
-    )
+    crate::vantage_home::draw_style_square(canvas, view, size)
 }
 
 #[cfg(test)]

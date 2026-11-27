@@ -1,13 +1,10 @@
-//! The corner button that switches the menus between the Bedrock and Java styles, on the home
+//! The small square button that switches the menus between the styles, in the same top right spot on every style's home
 //! and pause screens so it works from the start menu and in game.
 
-use launcher::menu::{MenuAction, MenuView};
+use launcher::menu::MenuView;
 use ui_engine::engine::screen::PaintError;
 
-use super::{
-    paint::Canvas,
-    widgets::{self, Variant},
-};
+use super::paint::Canvas;
 
 /// Draws the toggle in the top right corner of a `size` screen.
 pub(super) fn draw(
@@ -15,33 +12,14 @@ pub(super) fn draw(
     view: &MenuView,
     size: [f32; 2],
 ) -> Result<(), PaintError> {
-    let options = &view.settings_options;
-    let (index, value) = options.menu_style_switch();
-    let label = format!("Menu style: {}", options.menu_style().label());
-    let margin = canvas.r(1.2);
-    let width = canvas.r(19.0).min(size[0] * 0.5);
-    let height = canvas.r(3.6);
-    let bounds = [
-        size[0] - margin - width,
-        margin,
-        size[0] - margin,
-        margin + height,
-    ];
-    widgets::button(
-        canvas,
-        view,
-        bounds,
-        Variant::Neutral,
-        &label,
-        Some(MenuAction::SettingsOption(index, value)),
-    )
+    super::vantage_home::draw_style_square(canvas, view, size)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::review_tests::paint;
-    use launcher::menu::settings_options::{SettingId, menu_style::MenuStyle};
+    use launcher::menu::{MenuAction, settings_options::{SettingId, menu_style::MenuStyle}};
     use std::sync::Arc;
 
     fn toggle_hit(view: &MenuView, size: [f32; 2]) -> (MenuAction, [f32; 4]) {
