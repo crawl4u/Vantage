@@ -89,12 +89,14 @@ pub(crate) fn ring_fade(canvas: &mut Canvas<'_>, b: Bounds, radius: f32, width: 
 /// and its opacity.
 pub(crate) fn logo(canvas: &mut Canvas<'_>, b: Bounds, part: Option<vantage_gui::logo::Part>, shadow: Option<(f32, u8)>) -> Result<(), PaintError> {
     if let Some((drop, alpha)) = shadow {
-        let blur = (b[3] - b[1]) * 0.06;
-        tess::set_feather(blur.max(1.0));
-        let area = Rect::new(b[0], b[1] + drop, b[2] - b[0], b[3] - b[1]);
-        let mesh = vantage_gui::logo::mesh(part, area, Some([0, 0, 0, alpha]), 1.0);
-        tess::set_feather(tess::FEATHER);
-        place(canvas, &mesh)?;
+        // A soft shadow from a few faint copies spread around the drop point: the shapes keep their true outline.
+        let spread = (b[3] - b[1]) * 0.03;
+        let copies = [[0.0, 0.0], [spread, 0.0], [-spread, 0.0], [0.0, spread], [0.0, -spread], [spread, spread], [-spread, spread]];
+        let each = (f32::from(alpha) / 3.0).round().clamp(1.0, 255.0) as u8;
+        for [dx, dy] in copies {
+            let area = Rect::new(b[0] + dx, b[1] + drop + dy, b[2] - b[0], b[3] - b[1]);
+            place(canvas, &vantage_gui::logo::mesh(part, area, Some([0, 0, 0, each]), 1.0))?;
+        }
     }
     place(canvas, &vantage_gui::logo::mesh(part, rect(b), None, 1.0))
 }
