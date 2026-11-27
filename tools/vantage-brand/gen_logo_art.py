@@ -166,19 +166,19 @@ def main():
         inner = [offset(r, -stroke / 2) for r in chev]
         g_stroke = gradient(chev, ((0, 0), (1, 1)), "#7DD3FC", "#6366F1", m)
         g_fill = gradient(chev, ((0, 0), (0, 1)), "#5B3FD9", "#2F2A9C", m)
-        layers.append(("mark", [[affine(m, p) for p in r] for r in outer], g_stroke))
-        layers.append(("mark", [[affine(m, p) for p in r] for r in inner], g_fill))
+        layers.append(("mark", [[affine(m, p) for p in r] for r in outer], g_stroke, True))
+        layers.append(("mark", [[affine(m, p) for p in r] for r in inner], g_fill, False))
     c, s = math.cos(math.pi / 4), math.sin(math.pi / 4)
     dm = compose(root, compose([1, 0, 0, 1, 200, 122], [c, s, -s, c, 0, 0]))
     square = [(-21.0, -21.0), (21.0, -21.0), (21.0, 21.0), (-21.0, 21.0)]
-    layers.append(("mark", [[affine(dm, p) for p in offset(square, 4.0)]], gradient([square], ((0, 0), (1, 1)), "#FFE9A8", "#FFC93C", dm)))
-    layers.append(("mark", [[affine(dm, p) for p in offset(square, -4.0)]], gradient([square], ((0, 0), (0, 1)), "#FFC83D", "#F2A900", dm)))
+    layers.append(("mark", [[affine(dm, p) for p in offset(square, 4.0)]], gradient([square], ((0, 0), (1, 1)), "#FFE9A8", "#FFC93C", dm), True))
+    layers.append(("mark", [[affine(dm, p) for p in offset(square, -4.0)]], gradient([square], ((0, 0), (0, 1)), "#FFC83D", "#F2A900", dm), False))
     # The name.
     d = re.search(r' d="([^"]+)"', open(src + "/word.svg", encoding="utf-8").read()).group(1)
     word = parse_path(d)
-    layers.append(("word", word, gradient(word, ((0, 0), (1, 0)), "#A5B4FC", "#7DD3FC", [1, 0, 0, 1, 0, 0])))
+    layers.append(("word", word, gradient(word, ((0, 0), (1, 0)), "#A5B4FC", "#7DD3FC", [1, 0, 0, 1, 0, 0]), True))
     # Stack the mark over the name, in units where the name is 1000 wide.
-    mark_box = bbox([r for p, rings, _ in layers if p == "mark" for r in rings])
+    mark_box = bbox([r for p, rings, _, _ in layers if p == "mark" for r in rings])
     word_box = bbox(word)
     unit = 1000.0 / (word_box[2] - word_box[0])
     mark_w = 0.37 * 1000.0
@@ -200,9 +200,10 @@ def main():
     rust.append(f"pub const MARK: [f32; 4] = [{mx0:.2f}, 0.0, {mx0 + mark_w:.2f}, {mark_h:.2f}];")
     rust.append("")
     rust.append("pub static LAYERS: &[Layer] = &[")
-    for part, rings, paint in layers:
+    for part, rings, paint, casts in layers:
         rust.append("    Layer {")
         rust.append(f"        part: Part::{'Mark' if part == 'mark' else 'Name'},")
+        rust.append(f"        casts_shadow: {'true' if casts else 'false'},")
         rust.append("        rings: &[")
         for r in rings:
             r = dedupe([place(part, p) for p in r])

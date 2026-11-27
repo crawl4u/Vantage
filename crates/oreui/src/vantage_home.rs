@@ -233,7 +233,7 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     let s = layout.scale;
     let screen = canvas.begin_focus_region(focus::SCREEN, [0.0, 0.0, size[0], size[1]], None, true)?;
     canvas.focus_delegate(Some(MenuAction::Navigate(MenuScreen::Play)), None);
-    rounded::logo(canvas, layout.logo, None, Some((3.0 * s, 150)))?;
+    rounded::logo(canvas, layout.logo, None, Some((2.0 * s, 110)))?;
     let go = |screen: MenuScreen| Some(MenuAction::Navigate(screen));
     let api = MenuAction::OpenSettingsSection(SettingSection::Mods.definition().index);
     for (b, art, label, action) in [

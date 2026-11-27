@@ -28,6 +28,9 @@ pub struct Paint {
 #[derive(Clone, Copy, Debug)]
 pub struct Layer {
     pub part: Part,
+    /// Whether the layer is part of the logo's outline: an inner fill sits inside an outline layer, so its shadow
+    /// would only overlap.
+    pub casts_shadow: bool,
     pub rings: &'static [&'static [[f32; 2]]],
     pub paint: Paint,
 }
@@ -80,6 +83,27 @@ pub fn mesh(part: Option<Part>, bounds: Rect, tint: Option<[u8; 4]>, alpha: f32)
     mesh
 }
 
+/// A soft shadow of `part` (or all of it) fitted into `bounds`: each outline drawn once in black, its edge fading over
+/// `feather` pixels, so nothing is drawn over anything else.
+#[must_use]
+pub fn shadow(part: Option<Part>, bounds: Rect, feather: f32, alpha: u8) -> Mesh {
+    let (origin, size) = match part {
+        Some(Part::Mark) => ([MARK[0], MARK[1]], [MARK[2] - MARK[0], MARK[3] - MARK[1]]),
+        _ => ([0.0, 0.0], SIZE),
+    };
+    let scale = (bounds.w / size[0]).min(bounds.h / size[1]);
+    let at = [bounds.x + (bounds.w - size[0] * scale) / 2.0, bounds.y + (bounds.h - size[1] * scale) / 2.0];
+    let place = |p: [f32; 2]| [at[0] + (p[0] - origin[0]) * scale, at[1] + (p[1] - origin[1]) * scale];
+    let mut mesh = Mesh::default();
+    tess::set_feather(feather);
+    for layer in logo_art::LAYERS.iter().filter(|layer| layer.casts_shadow && part.is_none_or(|part| layer.part == part)) {
+        let rings: Vec<Vec<[f32; 2]>> = layer.rings.iter().map(|ring| ring.iter().map(|&p| place(p)).collect()).collect();
+        mesh.append(tess::path_fill_smooth(&rings, Color { r: 0.0, g: 0.0, b: 0.0, a: f32::from(alpha) / 255.0 }));
+    }
+    tess::set_feather(tess::FEATHER);
+    mesh
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +117,16 @@ mod tests {
         assert!(mark.w <= bounds.w + 2.0 && mark.h <= bounds.h + 2.0);
         let name = mesh(Some(Part::Name), bounds, None, 1.0).bounds().expect("the name has geometry");
         assert!(name.w > mark.w * 0.5, "the name is drawn in its own space, whole");
+    }
+
+    #[test]
+    fn the_shadow_draws_each_outline_once_and_keeps_its_size() {
+        let bounds = Rect::new(100.0, 100.0, 300.0, 150.0);
+        let logo = mesh(None, bounds, None, 1.0).bounds().unwrap();
+        let shadow = shadow(None, bounds, 3.0, 90);
+        let area = shadow.bounds().unwrap();
+        assert!((area.w - logo.w).abs() < 8.0 && (area.h - logo.h).abs() < 8.0, "not grown, not thinned");
+        assert!(shadow.vertices.iter().all(|v| v.color[..3] == [0, 0, 0] && v.color[3] <= 90));
     }
 
     #[test]
