@@ -126,7 +126,11 @@ impl UiPresentationRuntime {
                 metrics,
                 preview.control,
                 preview.clip,
-                MenuPreviewConfig::DRESSING_ROOM,
+                if view.settings_options.menu_style() == launcher::menu::settings_options::menu_style::MenuStyle::Vantage {
+                    MenuPreviewConfig::SPINNING
+                } else {
+                    MenuPreviewConfig::DRESSING_ROOM
+                },
             )?;
         }
         if let Some(dressing) = paint.dressing_preview.take() {

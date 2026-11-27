@@ -17,6 +17,8 @@ pub struct MenuPreviewConfig {
     pub gesture_rotation: bool,
     pub fit_to_control: bool,
     pub idle_animation: bool,
+    /// Turns the character this many degrees a second while no one is dragging it.
+    pub spin_degrees_per_second: f32,
 }
 
 impl MenuPreviewConfig {
@@ -26,6 +28,13 @@ impl MenuPreviewConfig {
         gesture_rotation: true,
         fit_to_control: false,
         idle_animation: false,
+        spin_degrees_per_second: 0.0,
+    };
+
+    /// The Vantage title: the dressing-room character, slowly turning.
+    pub const SPINNING: Self = Self {
+        spin_degrees_per_second: 24.0,
+        ..Self::DRESSING_ROOM
     };
 
     pub const DRESSING_ROOM: Self = Self {
@@ -43,6 +52,7 @@ impl MenuPreviewConfig {
                 == Some("gesture_x"),
             fit_to_control: false,
             idle_animation: false,
+            spin_degrees_per_second: 0.0,
         }
     }
 
@@ -272,7 +282,7 @@ impl UiPresentationRuntime {
         });
         self.player_preview_view = config
             .view(offset)
-            .with_menu_rotation(self.menu_preview.rotation());
+            .with_menu_rotation(self.menu_preview.rotation() + self.menu_seconds as f32 * config.spin_degrees_per_second);
         if config.idle_animation {
             self.player_preview_bob = super::bob_degrees(self.menu_seconds);
         }
