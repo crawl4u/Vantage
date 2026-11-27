@@ -215,6 +215,8 @@ pub struct MenuFeeds {
     pub account_active_id: Option<String>,
     pub account_error: Option<String>,
     pub account_adding: bool,
+    /// The Vantage title's account list is dropped down.
+    pub account_menu_open: bool,
     /// A Microsoft account that proves Minecraft ownership is stored.
     pub license_account: bool,
     pub inbox_state: super::inbox::InboxState,

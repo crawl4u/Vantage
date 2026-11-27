@@ -272,6 +272,9 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     if square(canvas, view, layout.api, Art::Cube, mods, s, false)? {
         tips.push((layout.api, "Mod API".to_owned(), true));
     }
+    if layout.sides && view.feeds.account_menu_open {
+        account_menu(canvas, view, layout, size)?;
+    }
     for (b, name, above) in tips {
         tooltip(canvas, b, &name, s, above, size[0])?;
     }
@@ -331,7 +334,7 @@ fn account(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Result<
     let s = layout.scale;
     let (label, action) = match view.auth_state {
         AuthState::SignedOut | AuthState::Failed(_) => ("Sign in".to_owned(), MenuAction::StartSignIn),
-        _ => (view.display_name.clone(), MenuAction::OpenAccounts),
+        _ => (view.display_name.clone(), MenuAction::ToggleAccountMenu),
     };
     button(canvas, view, layout.account, Art::User, &label, Some(action), s)?;
     let go = |screen| Some(MenuAction::Navigate(screen));
@@ -339,6 +342,45 @@ fn account(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Result<
     button(canvas, view, layout.side[1], Art::Paintbrush, "Skins", go(MenuScreen::DressingRoom), s * 0.9)?;
     let stage = layout.character;
     Ok(Some(CharacterPreview { control: stage, clip: stage }))
+}
+
+/// The account list under the account button: every saved account with the active one ticked, and a row to add one.
+/// A press anywhere else folds it back up.
+fn account_menu(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout, size: [f32; 2]) -> Result<(), PaintError> {
+    let s = layout.scale;
+    canvas.pointer_hit(MenuAction::ToggleAccountMenu, [0.0, 0.0, size[0], size[1]])?;
+    let anchor = layout.account;
+    let rows = view.feeds.accounts.len() + 1;
+    let row_h = 38.0 * s;
+    let panel = [anchor[0], anchor[3] + 6.0 * s, anchor[2], anchor[3] + 6.0 * s + rows as f32 * row_h + 10.0 * s];
+    rounded::fill(canvas, panel, RADIUS * s, [12, 13, 22, 244])?;
+    rounded::ring(canvas, panel, RADIUS * s, 1.0 * s, EDGE)?;
+    let style = text(canvas, 13.5, s);
+    let mut entries: Vec<(String, Art, MenuAction, bool)> = view
+        .feeds
+        .accounts
+        .iter()
+        .enumerate()
+        .map(|(index, account)| {
+            let active = view.feeds.account_active_id.as_deref() == Some(account.id.as_str());
+            (account.gamertag.clone(), if active { Art::Tick } else { Art::User }, MenuAction::SwitchAccount(index), active)
+        })
+        .collect();
+    entries.push(("Add account".to_owned(), Art::Plus, MenuAction::AddAccount, false));
+    for (n, (label, art, action, active)) in entries.into_iter().enumerate() {
+        let y = panel[1] + 5.0 * s + n as f32 * row_h;
+        let row = [panel[0] + 5.0 * s, y, panel[2] - 5.0 * s, y + row_h - 2.0 * s];
+        let state = canvas.interaction(view, Some(action));
+        let lit = state.hovered || state.focused;
+        if lit {
+            rounded::fill(canvas, row, RADIUS * s * 0.8, GLASS_HOT)?;
+        }
+        let slot = [row[0] + 8.0 * s, row[1], row[0] + 28.0 * s, row[3]];
+        rounded::icon(canvas, art, centred(slot, 16.0 * s), if active || lit { ACCENT } else { MUTED })?;
+        canvas.text_line(&label, [row[0] + 36.0 * s, row[1] + 9.0 * s], row[2] - row[0] - 44.0 * s, style, TEXT)?;
+        canvas.hit(action, row)?;
+    }
+    Ok(())
 }
 
 fn icon_ratio(icon: IconRef) -> f32 {

@@ -47,6 +47,16 @@ impl MenuRuntime {
         self.feeds.account_error = None;
     }
 
+    /// Drops the account list down from the title's account button, or folds it back up.
+    pub(super) fn toggle_account_menu(&mut self) {
+        if self.feeds.account_menu_open {
+            self.feeds.account_menu_open = false;
+        } else if !self.over_world() && !self.is_connecting() {
+            self.reload_accounts();
+            self.feeds.account_menu_open = true;
+        }
+    }
+
     /// Presents a signed-in launcher with placeholder accounts, or restores the saved ones.
     /// Enabling needs a signed-out install with no sign-in under way, so no live account data
     /// or action can exist behind the placeholders.
@@ -123,6 +133,7 @@ impl MenuRuntime {
                     self.feeds.account_active_id = Some(account.id.clone());
                 }
                 self.dialog = None;
+                self.feeds.account_menu_open = false;
                 true
             }
             MenuAction::StartSignIn
@@ -399,6 +410,20 @@ mod tests {
         launcher::menu::auth::AuthState,
         launcher::menu::{MenuAction, MenuDialog},
     };
+
+    #[test]
+    fn the_title_account_list_drops_down_and_folds_up_when_an_account_is_chosen() {
+        let mut menu = MenuRuntime::new(true, 2, "First".into());
+        assert!(menu.set_presentation_accounts(true));
+        menu.activate(MenuAction::ToggleAccountMenu);
+        assert!(menu.feeds.account_menu_open);
+        assert_eq!(menu.feeds.accounts.len(), PRESENTATION_ACCOUNTS.len());
+        menu.activate(MenuAction::SwitchAccount(1));
+        assert!(!menu.feeds.account_menu_open);
+        menu.activate(MenuAction::ToggleAccountMenu);
+        menu.activate(MenuAction::ToggleAccountMenu);
+        assert!(!menu.feeds.account_menu_open);
+    }
 
     #[test]
     fn presentation_accounts_never_sign_in_or_queue_store_changes() {

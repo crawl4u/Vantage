@@ -140,6 +140,8 @@ pub enum MenuAction {
     MinecraftImport(crate::minecraft_import::Action),
     Update(updates::Action),
     OpenAccounts,
+    /// Opens or closes the account list that drops down from the Vantage title's account button.
+    ToggleAccountMenu,
     AddAccount,
     SwitchAccount(usize),
     Inbox(inbox::Action),

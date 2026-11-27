@@ -621,8 +621,15 @@ impl MenuRuntime {
                 unreachable!("reconnect is handled before clearing the failure")
             }
             MenuAction::OpenAccounts => self.open_accounts(),
-            MenuAction::AddAccount => self.add_account(),
-            MenuAction::SwitchAccount(index) => self.switch_account(index),
+            MenuAction::ToggleAccountMenu => self.toggle_account_menu(),
+            MenuAction::AddAccount => {
+                self.feeds.account_menu_open = false;
+                self.add_account();
+            }
+            MenuAction::SwitchAccount(index) => {
+                self.feeds.account_menu_open = false;
+                self.switch_account(index);
+            }
             MenuAction::SelectServerTab(tab) => {
                 self.server_tab = tab;
                 self.focused = 0;
