@@ -594,7 +594,7 @@ test_support_features = ["test-support"]
 [[crates]]
 name = "oreui"
 path = "crates/oreui"
-allowed_dependencies = ["java-resource-pack", "update-manifest", "cosmetics", "assets", "bridge", "launcher", "protocol", "render-api", "render-model", "resource-pack", "semantic-input", "ui", "ui-engine"]
+allowed_dependencies = ["java-resource-pack", "update-manifest", "cosmetics", "assets", "bridge", "launcher", "protocol", "render-api", "render-model", "resource-pack", "semantic-input", "ui", "ui-engine", "vantage-gui"]
 forbidden_dependencies = ["asset-compiler", "bevy", "wgpu", "client-ui", "launcher-host", "ui-screens", "mod-ui"]
 forbidden_transitive_dependencies = ["app", "cinnabar", "client-ui", "launcher-host", "render", "ui-screens", "mod-ui", "bevy", "bevy_*", "wgpu*"]
 test_support_features = ["test-support"]

@@ -26,6 +26,7 @@ serde_json = "1"
 tracing.workspace = true
 ui = { path = "../ui" }
 ui-engine = { path = "../ui-engine" }
+vantage-gui = { path = "../vantage-gui" }
 
 [dev-dependencies]
 update-manifest = { path = "../update-manifest" }

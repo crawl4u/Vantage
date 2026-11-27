@@ -6826,6 +6826,7 @@ dependencies = [
  "ui",
  "ui-engine",
  "update-manifest",
+ "vantage-gui",
 ]
 
 [[package]]

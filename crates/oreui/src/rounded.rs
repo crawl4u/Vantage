@@ -1,116 +1,85 @@
-//! Rounded, softly edged rectangles for the Vantage-styled screens: a filled one and an outline, built as meshes so the
-//! corners are round at any size and the edge is blended over a pixel instead of stepping.
+//! Shapes of the Vantage-styled screens drawn with the mod menu's own tessellation (`vantage-gui`), so a rounded button,
+//! its outline and an icon have the same softly blended edges here as in the menu: no stair-steps at any size.
 
 use std::sync::Arc;
 
 use ui::{UiBlendMode, UiMesh, UiMeshBatch, UiMeshVertex};
 use ui_engine::engine::screen::PaintError;
+use vantage_gui::{
+    geom::Rect,
+    icon_art::Art,
+    style::{Border, Color, Fill, Radii},
+    tess::{self, Mesh},
+};
 
 use crate::paint::{Bounds, Canvas};
 
-/// Width of the blended edge, in logical pixels.
-const FEATHER: f32 = 1.0;
-/// Segments along each quarter of a corner.
-const STEPS: usize = 10;
+/// The icon grid every converted icon sits on.
+const GRID: f32 = vantage_gui::icons::GRID;
 
-/// The outline of a rounded rectangle `b` with corner `radius`, grown by `grow` all round, as points in order.
-fn outline(b: Bounds, radius: f32, grow: f32) -> Vec<[f32; 2]> {
-    let r = (radius + grow).max(0.0).min((b[2] - b[0]) / 2.0 + grow).min((b[3] - b[1]) / 2.0 + grow);
-    let [l, t, rt, bt] = [b[0] - grow, b[1] - grow, b[2] + grow, b[3] + grow];
-    let corners = [([rt - r, t + r], -90.0_f32), ([rt - r, bt - r], 0.0), ([l + r, bt - r], 90.0), ([l + r, t + r], 180.0)];
-    let mut points = Vec::with_capacity(corners.len() * (STEPS + 1));
-    for (centre, start) in corners {
-        for step in 0..=STEPS {
-            let angle = (start + 90.0 * step as f32 / STEPS as f32).to_radians();
-            points.push([centre[0] + r * angle.cos(), centre[1] + r * angle.sin()]);
-        }
-    }
-    points
+fn color([r, g, b, a]: [u8; 4]) -> Color {
+    Color { r: f32::from(r) / 255.0, g: f32::from(g) / 255.0, b: f32::from(b) / 255.0, a: f32::from(a) / 255.0 }
 }
 
-/// A mesh over `area` from loops of points that carry their own alpha, joined by strips (and capped with a fan when
-/// `cap` holds the centre).
-fn build(canvas: &Canvas<'_>, area: Bounds, rgb: [u8; 3], alpha: f32, loops: &[(Vec<[f32; 2]>, f32)], fan: Option<[f32; 2]>) -> Option<Arc<UiMesh>> {
-    let (w, h) = (area[2] - area[0], area[3] - area[1]);
-    if w <= 0.0 || h <= 0.0 {
-        return None;
-    }
-    let vertex = |p: [f32; 2], a: f32| UiMeshVertex {
-        terrain_mips: false,
-        position: [(p[0] - area[0]) / w, (p[1] - area[1]) / h],
-        clip_z: 0.0,
-        clip_w: 1.0,
-        uv: [0.5, 0.5],
-        color: [rgb[0], rgb[1], rgb[2], (255.0 * a * alpha * canvas.alpha).round().clamp(0.0, 255.0) as u8],
-        model_light: 1.0,
-        overlay_color: [0.0; 4],
-        style_flags: 0,
-        alpha_test: false,
-    };
-    let mut vertices = Vec::new();
-    let mut indices: Vec<u32> = Vec::new();
-    let mut starts = Vec::new();
-    if let Some(centre) = fan {
-        vertices.push(vertex(centre, loops[0].1));
-    }
-    for (points, a) in loops {
-        starts.push(vertices.len() as u32);
-        vertices.extend(points.iter().map(|p| vertex(*p, *a)));
-    }
-    let n = loops[0].0.len() as u32;
-    if fan.is_some() {
-        for i in 0..n {
-            indices.extend([0, starts[0] + i, starts[0] + (i + 1) % n]);
-        }
-    }
-    for pair in starts.windows(2) {
-        for i in 0..n {
-            let next = (i + 1) % n;
-            indices.extend([pair[0] + i, pair[1] + i, pair[0] + next, pair[0] + next, pair[1] + i, pair[1] + next]);
-        }
-    }
-    let count = indices.len() as u32;
-    UiMesh::new(
+fn rect(b: Bounds) -> Rect {
+    Rect::new(b[0], b[1], b[2] - b[0], b[3] - b[1])
+}
+
+/// Places `mesh` (in window coordinates) on the canvas, its alpha scaled by the canvas's.
+fn place(canvas: &mut Canvas<'_>, mesh: &Mesh) -> Result<(), PaintError> {
+    let Some(area) = mesh.bounds() else { return Ok(()) };
+    let (w, h) = (area.w.max(1e-3), area.h.max(1e-3));
+    let vertices: Vec<UiMeshVertex> = mesh
+        .vertices
+        .iter()
+        .map(|v| UiMeshVertex {
+            terrain_mips: false,
+            position: [(v.pos[0] - area.x) / w, (v.pos[1] - area.y) / h],
+            clip_z: 0.0,
+            clip_w: 1.0,
+            uv: [0.5, 0.5],
+            color: [v.color[0], v.color[1], v.color[2], (f32::from(v.color[3]) * canvas.alpha).round().clamp(0.0, 255.0) as u8],
+            model_light: 1.0,
+            overlay_color: [0.0; 4],
+            style_flags: 0,
+            alpha_test: false,
+        })
+        .collect();
+    let count = mesh.indices.len() as u32;
+    let built = UiMesh::new(
         vertices.into(),
-        indices.into(),
+        Arc::from(mesh.indices.clone()),
         Arc::from([UiMeshBatch { texture_page: canvas.solid_page, index_range: 0..count, blend: UiBlendMode::Alpha, depth_test: false, depth_write: false, alpha_cutoff: None }]),
     )
-    .ok()
-    .map(Arc::new)
+    .map_err(|_| PaintError::Tree(ui::UiError::DrawIndexOverflow))?;
+    canvas.mesh([area.x, area.y, area.x + area.w, area.y + area.h], Arc::new(built))
 }
 
-/// Fills the rounded rectangle `b` with `color` (its alpha is the fill's).
-pub(crate) fn fill(canvas: &mut Canvas<'_>, b: Bounds, radius: f32, color: [u8; 4]) -> Result<(), PaintError> {
-    if color[3] == 0 || b[2] <= b[0] || b[3] <= b[1] {
+/// Fills the rounded rectangle `b` with `fill` (its alpha is the fill's).
+pub(crate) fn fill(canvas: &mut Canvas<'_>, b: Bounds, radius: f32, fill: [u8; 4]) -> Result<(), PaintError> {
+    if fill[3] == 0 || b[2] <= b[0] || b[3] <= b[1] {
         return Ok(());
     }
-    let area = [b[0] - FEATHER, b[1] - FEATHER, b[2] + FEATHER, b[3] + FEATHER];
-    let loops = [(outline(b, radius, -FEATHER * 0.5), 1.0), (outline(b, radius, FEATHER * 0.5), 0.0)];
-    let centre = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-    if let Some(mesh) = build(canvas, area, [color[0], color[1], color[2]], f32::from(color[3]) / 255.0, &loops, Some(centre)) {
-        canvas.mesh(area, mesh)?;
-    }
-    Ok(())
+    place(canvas, &tess::filled(rect(b), Radii::all(radius), Fill::Solid(color(fill))))
 }
 
-/// Draws the outline of the rounded rectangle `b`, `width` thick, centred on its edge.
-pub(crate) fn ring(canvas: &mut Canvas<'_>, b: Bounds, radius: f32, width: f32, color: [u8; 4]) -> Result<(), PaintError> {
-    if color[3] == 0 || b[2] <= b[0] || b[3] <= b[1] {
+/// Draws the outline of the rounded rectangle `b`, `width` thick, along its edge.
+pub(crate) fn ring(canvas: &mut Canvas<'_>, b: Bounds, radius: f32, width: f32, edge: [u8; 4]) -> Result<(), PaintError> {
+    if edge[3] == 0 || b[2] <= b[0] || b[3] <= b[1] {
         return Ok(());
     }
-    let reach = width / 2.0 + FEATHER;
-    let area = [b[0] - reach, b[1] - reach, b[2] + reach, b[3] + reach];
-    let half = width / 2.0;
-    let loops = [
-        (outline(b, radius, half + FEATHER * 0.5), 0.0),
-        (outline(b, radius, half - FEATHER * 0.5), 1.0),
-        (outline(b, radius, -half + FEATHER * 0.5), 1.0),
-        (outline(b, radius, -half - FEATHER * 0.5), 0.0),
-    ];
-    if let Some(mesh) = build(canvas, area, [color[0], color[1], color[2]], f32::from(color[3]) / 255.0, &loops, None) {
-        canvas.mesh(area, mesh)?;
+    place(canvas, &tess::bordered(rect(b), Radii::all(radius), Border { width, color: color(edge) }))
+}
+
+/// Draws the converted icon `art` over the square `b`, in `tint`.
+pub(crate) fn icon(canvas: &mut Canvas<'_>, art: Art, b: Bounds, tint: [u8; 4]) -> Result<(), PaintError> {
+    let (scale, x, y) = ((b[2] - b[0]) / GRID, b[0], b[1]);
+    let mut mesh = Mesh::default();
+    for shape in art.shapes() {
+        let rings: Vec<Vec<[f32; 2]>> = shape.iter().map(|ring| ring.iter().map(|p| [x + p[0] * scale, y + p[1] * scale]).collect()).collect();
+        mesh.append(tess::path_fill_smooth(&rings, color(tint)));
     }
-    Ok(())
+    place(canvas, &mesh)
 }
 
 #[cfg(test)]
@@ -118,17 +87,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_outline_has_four_round_corners_inside_its_bounds() {
-        let points = outline([10.0, 20.0, 110.0, 70.0], 8.0, 0.0);
-        assert_eq!(points.len(), 4 * (STEPS + 1));
-        assert!(points.iter().all(|p| (10.0..=110.0).contains(&p[0]) && (20.0..=70.0).contains(&p[1])));
-        // The corners are cut: no point sits on the corner of the rectangle itself.
-        assert!(!points.iter().any(|p| (p[0] - 10.0).abs() < 0.01 && (p[1] - 20.0).abs() < 0.01));
-    }
-
-    #[test]
-    fn a_radius_larger_than_the_box_is_a_pill() {
-        let points = outline([0.0, 0.0, 100.0, 20.0], 50.0, 0.0);
-        assert!(points.iter().all(|p| (0.0..=100.0).contains(&p[0]) && (0.0..=20.0).contains(&p[1])));
+    fn a_converted_icon_tessellates_inside_its_square() {
+        let mut mesh = Mesh::default();
+        for shape in Art::User.shapes() {
+            let rings: Vec<Vec<[f32; 2]>> = shape.iter().map(|ring| ring.iter().map(|p| [100.0 + p[0] * 2.0, 50.0 + p[1] * 2.0]).collect()).collect();
+            mesh.append(tess::path_fill_smooth(&rings, color([255; 4])));
+        }
+        let area = mesh.bounds().expect("the icon has geometry");
+        assert!(area.x >= 99.0 && area.y >= 49.0 && area.x + area.w <= 100.0 + 2.0 * GRID + 1.0 && area.y + area.h <= 50.0 + 2.0 * GRID + 1.0);
     }
 }
