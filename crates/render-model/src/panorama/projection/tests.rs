@@ -21,6 +21,7 @@ fn view(yaw: f32, pitch: f32) -> PanoramaView {
         vertical_fov_radians: 60.0_f32.to_radians(),
         aspect: 1.0,
         tint: [0.0; 4],
+        blur: 0.0,
     }
 }
 

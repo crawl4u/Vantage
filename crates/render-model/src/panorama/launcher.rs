@@ -51,6 +51,7 @@ pub fn launcher_view(seconds: f32, aspect: f32, tint: [f32; 4]) -> PanoramaView 
         vertical_fov_radians: VERTICAL_FOV,
         aspect,
         tint,
+        blur: 0.0,
     }
 }
 

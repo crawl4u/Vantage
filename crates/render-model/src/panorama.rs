@@ -56,12 +56,14 @@ pub struct PanoramaView {
     pub aspect: f32,
     /// Overlay tint composited over the faces (straight alpha).
     pub tint: [f32; 4],
+    /// Blur radius in clip-space units; 0 keeps the faces sharp.
+    pub blur: f32,
 }
 
 impl PanoramaView {
-    /// The `Panorama` uniform of `panorama.wgsl`: yaw, pitch, tan(half fov), aspect, then tint.
+    /// The `Panorama` uniform of `panorama.wgsl`: yaw, pitch, tan(half fov), aspect, tint, then the blur radius and three spare.
     #[must_use]
-    pub fn shader_uniform(&self) -> [f32; 8] {
+    pub fn shader_uniform(&self) -> [f32; 12] {
         let [r, g, b, a] = self.tint;
         [
             self.yaw_radians,
@@ -72,6 +74,10 @@ impl PanoramaView {
             g,
             b,
             a,
+            self.blur,
+            0.0,
+            0.0,
+            0.0,
         ]
     }
 }

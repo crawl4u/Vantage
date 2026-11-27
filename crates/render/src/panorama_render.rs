@@ -44,6 +44,8 @@ struct PanoramaUniform {
     /// yaw, pitch, tan(half vertical fov), aspect
     view: [f32; 4],
     tint: [f32; 4],
+    /// blur radius, then three spare
+    effect: [f32; 4],
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -506,7 +508,7 @@ mod tests {
 
     #[test]
     fn uniform_matches_the_wgsl_layout() {
-        assert_eq!(UNIFORM_BYTES, 32);
+        assert_eq!(UNIFORM_BYTES, 48);
     }
 }
 

@@ -31,7 +31,7 @@ fn overlay_fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     return textureSample(overlay, overlay_sampler, in.uv);
 }
 ";
-const UNIFORM_BYTES: u64 = 32;
+const UNIFORM_BYTES: u64 = 48;
 
 /// The window's surface and the two pipelines that draw each frame.
 pub struct Gpu {

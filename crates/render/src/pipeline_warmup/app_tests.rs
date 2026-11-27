@@ -262,6 +262,7 @@ fn first_use_after_readiness_creates_no_pipelines() {
         vertical_fov_radians: 1.0,
         aspect: 1.0,
         tint: [0.0; 4],
+        blur: 0.0,
     }));
     for _ in 0..4 {
         app.update();
@@ -294,6 +295,7 @@ fn menu_first_frame_queues_only_menu_variants_then_warms_the_world() {
             vertical_fov_radians: 1.0,
             aspect: 1.0,
             tint: [0.0; 4],
+            blur: 0.0,
         }));
     for _ in 0..10 {
         app.update();

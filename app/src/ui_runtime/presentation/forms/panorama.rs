@@ -8,6 +8,10 @@ use launcher::menu::settings_options::{SettingId, menu_style::MenuStyle};
 use render_model::panorama::{launcher_faces, launcher_view, overlay_tint};
 use render_scene::PanoramaScene;
 use std::{sync::Arc, time::Instant};
+/// How far the Vantage title blurs the panorama (clip-space units) and how dark it dims it.
+const TITLE_BLUR: f32 = 0.045;
+const TITLE_DIM: f32 = 0.22;
+
 /// Uploads each carrier once and keeps its GPU faces ready for returning to the menu.
 /// Uploaded CPU pixels are released; in-world Settings retains the game beneath it.
 #[allow(
@@ -98,7 +102,19 @@ pub(crate) fn drive_menu_panorama(
     state.seconds += now.duration_since(state.last).as_secs_f32() * speed;
     state.last = now;
     let has_faces = scene.has_faces();
-    scene.show((shown && has_faces).then(|| launcher_view(state.seconds, aspect, state.tint)));
+    // The Vantage title sits over a blurred, dimmed panorama so its controls read clearly.
+    let vantage_title = menu.as_deref().is_some_and(|menu| {
+        menu.screen() == launcher::menu::MenuScreen::Home
+            && menu.settings_snapshot().0.menu_style() == MenuStyle::Vantage
+    });
+    scene.show((shown && has_faces).then(|| {
+        let mut view = launcher_view(state.seconds, aspect, state.tint);
+        if vantage_title {
+            view.blur = TITLE_BLUR;
+            view.tint = [0.0, 0.0, 0.0, view.tint[3].max(TITLE_DIM)];
+        }
+        view
+    }));
 }
 
 /// Retains the carrier owner so its shared file identity cannot be reused while cached.

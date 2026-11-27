@@ -6,6 +6,8 @@ struct Panorama {
     view: vec4<f32>,
     // overlay tint, straight alpha
     tint: vec4<f32>,
+    // blur radius in clip-space units (0 is sharp), then three spare
+    effect: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> panorama: Panorama;
@@ -49,24 +51,43 @@ fn face_uv(dir: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(-dir.x / a.z, -dir.y / a.z, 2.0);
 }
 
-@fragment
-fn panorama_fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+fn sample_dir(dir: vec3<f32>) -> vec3<f32> {
+    let face = face_uv(dir);
+    let uv = face.xy * 0.5 + vec2<f32>(0.5, 0.5);
+    return textureSampleLevel(faces, face_sampler, uv, i32(face.z), 0.0).rgb;
+}
+
+// The view ray of a clip-space point.
+fn ray_at(ndc: vec2<f32>) -> vec3<f32> {
     let yaw = panorama.view.x;
     let pitch = panorama.view.y;
-    let tan_half = panorama.view.z;
-    let aspect = panorama.view.w;
-    let ndc = vec2<f32>(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0);
-    var dir = vec3<f32>(ndc.x * tan_half * aspect, ndc.y * tan_half, -1.0);
-    // Pitch about X (positive looks up), then yaw about Y (positive turns right).
+    var dir = vec3<f32>(ndc.x * panorama.view.z * panorama.view.w, ndc.y * panorama.view.z, -1.0);
     let cp = cos(pitch);
     let sp = sin(pitch);
     dir = vec3<f32>(dir.x, dir.y * cp - dir.z * sp, dir.y * sp + dir.z * cp);
     let cy = cos(yaw);
     let sy = sin(yaw);
-    dir = vec3<f32>(dir.x * cy - dir.z * sy, dir.y, dir.x * sy + dir.z * cy);
-    let face = face_uv(dir);
-    let uv = face.xy * 0.5 + vec2<f32>(0.5, 0.5);
-    let color = textureSample(faces, face_sampler, uv, i32(face.z)).rgb;
+    return vec3<f32>(dir.x * cy - dir.z * sy, dir.y, dir.x * sy + dir.z * cy);
+}
+
+@fragment
+fn panorama_fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    let ndc = vec2<f32>(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0);
+    let radius = panorama.effect.x;
+    var color = sample_dir(ray_at(ndc));
+    if radius > 0.0 {
+        // A golden-angle spiral of taps: a disc blur that does not band.
+        var sum = color;
+        var weight = 1.0;
+        for (var i = 1; i < 32; i = i + 1) {
+            let t = f32(i) / 32.0;
+            let angle = f32(i) * 2.39996323;
+            let offset = vec2<f32>(cos(angle), sin(angle)) * sqrt(t) * radius;
+            sum = sum + sample_dir(ray_at(ndc + vec2<f32>(offset.x / panorama.view.w, offset.y)));
+            weight = weight + 1.0;
+        }
+        color = sum / weight;
+    }
     let tinted = mix(color, panorama.tint.rgb, panorama.tint.a);
     return vec4<f32>(tinted, 1.0);
 }

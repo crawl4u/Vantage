@@ -150,6 +150,7 @@ mod tests {
             vertical_fov_radians: 1.0,
             aspect,
             tint: [0.0; 4],
+            blur: 0.0,
         }
     }
 

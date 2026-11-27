@@ -33,6 +33,7 @@ impl ArtworkView {
                     vertical_fov_radians: self.vertical_fov_degrees.to_radians(),
                     aspect: VIEW_SIZE[0] as f32 / VIEW_SIZE[1] as f32,
                     tint: [0.0; 4],
+                    blur: 0.0,
                 },
                 VIEW_SIZE,
             )
