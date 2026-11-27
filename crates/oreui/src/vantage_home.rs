@@ -6,9 +6,8 @@
 use launcher::menu::{
     MenuAction, MenuScreen, MenuView, auth::AuthState, settings_options::menu_style::MenuStyle, settings_sections::SettingSection,
 };
-use ui::IconRef;
 use ui_engine::engine::screen::PaintError;
-use vantage_gui::icon_art::Art;
+use vantage_gui::{icon_art::Art, logo};
 
 use crate::{
     CharacterPreview, focus,
@@ -50,31 +49,6 @@ const MUTED: [u8; 4] = [226, 228, 240, 255];
 /// The screen as a whole is drawn this much smaller than its design pixels.
 const SHRINK: f32 = 0.84;
 const DANGER: [u8; 4] = [239, 82, 82, 255];
-
-/// The mark's place in the stacked title artwork (352 by 185 texels, with a transparent margin all round so the edges
-/// never blend with the neighbouring atlas texels): the part above the name, and its shape.
-const TITLE_TEXELS: [f32; 2] = [352.0, 185.0];
-const MARK_CROP: [f32; 4] = [112.0 / 352.0, 13.0 / 185.0, 240.0 / 352.0, 114.0 / 185.0];
-const MARK_RATIO: f32 = (MARK_CROP[2] - MARK_CROP[0]) * TITLE_TEXELS[0] / ((MARK_CROP[3] - MARK_CROP[1]) * TITLE_TEXELS[1]);
-
-/// Just the mark of the stacked title artwork.
-fn mark_of(icon: IconRef) -> IconRef {
-    let (w, h) = (f32::from(icon.uv[2] - icon.uv[0]), f32::from(icon.uv[3] - icon.uv[1]));
-    let at = |origin: u16, size: f32, f: f32| origin + (size * f).round() as u16;
-    IconRef {
-        uv: [at(icon.uv[0], w, MARK_CROP[0]), at(icon.uv[1], h, MARK_CROP[1]), at(icon.uv[0], w, MARK_CROP[2]), at(icon.uv[1], h, MARK_CROP[3])],
-        ..icon
-    }
-}
-
-/// The logo over a soft, clean shadow: copies of it in black, a little lower and fainter each time.
-fn logo(canvas: &mut Canvas<'_>, icon: IconRef, b: Bounds, scale: f32) -> Result<(), PaintError> {
-    for (drop, alpha) in [(7.0, 26u8), (4.5, 34), (2.5, 44)] {
-        let d = drop * scale;
-        canvas.icon_ref_tinted(icon, [b[0], b[1] + d, b[2], b[3] + d], [0, 0, 0, alpha])?;
-    }
-    canvas.icon_ref(icon, b)
-}
 
 /// Whether the Vantage title is the one chosen.
 pub(super) fn selected(view: &MenuView) -> bool {
@@ -129,7 +103,7 @@ impl Layout {
         let step = sq + 6.0 * s;
         let corner = [0.0, 1.0, 2.0, 3.0].map(|k| rect(width - edge - sq - (3.0 - k) * step, edge, sq, sq));
         let brand_h = 15.0 * s;
-        let brand_w = brand_h * MARK_RATIO;
+        let brand_w = brand_h * (logo::MARK[2] - logo::MARK[0]) / (logo::MARK[3] - logo::MARK[1]);
         Self {
             scale: s,
             logo: rect(centre - logo_w / 2.0, top + (LOGO_HEIGHT * s - logo_h) / 2.0, logo_w, logo_h),
@@ -247,8 +221,7 @@ fn recent(view: &MenuView) -> Vec<Recent> {
 
 /// Draws the Vantage title and returns where the player's character stands for the adapter to draw.
 pub(crate) fn draw(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2]) -> Result<Option<CharacterPreview>, PaintError> {
-    let ratio = canvas.title_artwork.map_or(3.2, icon_ratio).max(0.5);
-    let layout = Layout::new(size[0], size[1], ratio);
+    let layout = Layout::new(size[0], size[1], logo::SIZE[0] / logo::SIZE[1]);
     // Every label of the screen is set in the menu's own face.
     let previous_face = canvas.face_name.replace(MENU_FACE);
     let result = draw_screen(canvas, view, size, &layout);
@@ -260,13 +233,7 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     let s = layout.scale;
     let screen = canvas.begin_focus_region(focus::SCREEN, [0.0, 0.0, size[0], size[1]], None, true)?;
     canvas.focus_delegate(Some(MenuAction::Navigate(MenuScreen::Play)), None);
-    match canvas.title_artwork {
-        Some(icon) => logo(canvas, icon, layout.logo, s)?,
-        None => {
-            let style = text(canvas, 44.0, s);
-            canvas.text_centred(launcher::PRODUCT_NAME, layout.logo, style, TEXT, false)?;
-        }
-    }
+    rounded::logo(canvas, layout.logo, None, Some((4.0 * s, 110)))?;
     let go = |screen: MenuScreen| Some(MenuAction::Navigate(screen));
     let api = MenuAction::OpenSettingsSection(SettingSection::Mods.definition().index);
     for (b, art, label, action) in [
@@ -285,9 +252,7 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
         character = account(canvas, view, layout)?;
     }
     // The brand at the bottom left, and the notice at the bottom right.
-    if let Some(icon) = canvas.title_artwork {
-        canvas.icon_ref(mark_of(icon), layout.brand)?;
-    }
+    rounded::logo(canvas, layout.brand, Some(vantage_gui::logo::Part::Mark), None)?;
     let name_style = text(canvas, 11.0, s);
     let name = launcher::PRODUCT_NAME.to_uppercase();
     let name_width = canvas.measure(&name, name_style)?;
@@ -423,10 +388,6 @@ fn account_menu(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout, size:
         canvas.hit(action, row)?;
     }
     Ok(())
-}
-
-fn icon_ratio(icon: IconRef) -> f32 {
-    f32::from(icon.uv[2] - icon.uv[0]) / f32::from((icon.uv[3] - icon.uv[1]).max(1))
 }
 
 #[cfg(test)]

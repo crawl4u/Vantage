@@ -10,6 +10,8 @@ pub mod icons;
 pub mod layered_art;
 pub mod pixel_art;
 pub mod layout;
+pub mod logo;
+pub mod logo_art;
 pub mod scene;
 pub mod style;
 pub mod tess;

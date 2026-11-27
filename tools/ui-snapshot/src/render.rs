@@ -477,6 +477,7 @@ fn png_fixture(
                             title_artwork: Some(title_artwork),
                             scrolls: &mut scrolls,
                             geometry: MenuGeometry::default(),
+                            covered: false,
                         },
                         &mut frame,
                     )
