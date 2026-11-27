@@ -144,10 +144,16 @@ pub(in crate::modding) fn prepare_native_input(
         .take(mod_api::MAX_CONTROL_KEYS)
         .map(|(key, _, _, _)| key.clone())
         .collect();
-    let absorbed = menu.as_deref().map_or_else(
-        || ui.ui_focused(&player),
-        |menu| presentation.base_absorbs_gameplay_input(&player, &ui, menu),
-    );
+    // The title and the other launcher screens absorb gameplay input, but the mod menu may open over them: it takes
+    // the pointer and keys from the screen beneath while it is open (see `drive_menu_input`).
+    let launcher_screen = menu
+        .as_deref()
+        .is_some_and(|menu| menu.is_visible() && !menu.over_world());
+    let absorbed = !launcher_screen
+        && menu.as_deref().map_or_else(
+            || ui.ui_focused(&player),
+            |menu| presentation.base_absorbs_gameplay_input(&player, &ui, menu),
+        );
     let was_open = physical.panel_owned;
     let mut open = native.open && presentation.mod_ui().mod_panel_open();
     let editing = open && presentation.mod_ui().mod_panel_editing();

@@ -66,6 +66,8 @@ pub struct MenuInput<'a> {
     pub scrolls: &'a mut MenuScrolls<MenuAction>,
     /// Last frame's geometry buffers, cleared and refilled.
     pub geometry: MenuGeometry,
+    /// A mod's menu is open over the screen: the Vantage title draws nothing so the menu stands alone.
+    pub covered: bool,
 }
 
 /// Settings geometry input reads between frames.
@@ -221,6 +223,7 @@ impl Screen for OreUiScreen {
             title_artwork,
             scrolls,
             geometry,
+            covered,
         } = input;
         self.configure_accessibility(&view.settings_options);
         let progress = view.connecting || view.local.progress.is_some();
@@ -307,7 +310,9 @@ impl Screen for OreUiScreen {
                 }
                 MenuScreen::Home if vantage_home::selected(view) => {
                     canvas.capture_focus = true;
-                    character_preview = vantage_home::draw(&mut canvas, view, size)?;
+                    if !covered {
+                        character_preview = vantage_home::draw(&mut canvas, view, size)?;
+                    }
                     focus = Some(focus_actions(&canvas));
                 }
                 MenuScreen::Home if java::selected(view, &canvas) => {

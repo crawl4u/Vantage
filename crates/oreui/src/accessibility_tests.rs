@@ -382,6 +382,7 @@ fn paint_with_scrolls(
                     title_artwork: None,
                     scrolls,
                     geometry: MenuGeometry::default(),
+                    covered: false,
                 },
                 &mut frame,
             )

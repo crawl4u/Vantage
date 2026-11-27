@@ -335,7 +335,9 @@ pub fn drive_menu_input(
         menu.advance_death_controls(time.delta_secs_f64());
     }
     menu.settings.slider_hovered = None;
-    if consent.is_some_and(|consent| consent.0) || pack_cover {
+    // A mod's menu opened over the screen takes its input.
+    let mod_menu_open = presentation.mod_ui().mod_panel_open();
+    if consent.is_some_and(|consent| consent.0) || pack_cover || mod_menu_open {
         presentation.cancel_touch_editor_pointer();
         gui_scale_drag.editor_touch = None;
         presentation.cancel_menu_player_preview_input();

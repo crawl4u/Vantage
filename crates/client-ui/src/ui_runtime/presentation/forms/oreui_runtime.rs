@@ -74,6 +74,7 @@ impl UiPresentationRuntime {
                 focus_targets: std::mem::take(&mut self.projections.menu_focus_geometry),
                 focus_landmarks: std::mem::take(&mut self.projections.menu_focus_landmarks),
             },
+            covered: self.screens.mod_ui.mod_panel_open(),
         };
         let mut frame = PaintFrame {
             layouts: &mut self.layouts,

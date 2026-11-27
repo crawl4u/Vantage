@@ -14,7 +14,7 @@ use crate::{
     CharacterPreview, focus,
     paint::{Bounds, Canvas},
     rounded,
-    theme::{BODY, TEXT, Type},
+    theme::{BODY, Type},
 };
 
 /// Sizes in design pixels at a 720 pixel high window; the screen scales them with the window.
@@ -44,12 +44,18 @@ const EDGE: [u8; 4] = [255, 255, 255, 150];
 /// The outline's opacity at the top and the bottom of a control.
 const EDGE_FADE: [f32; 2] = [1.0, 0.3];
 const EDGE_WIDTH: f32 = 1.7;
-const MUTED: [u8; 4] = [178, 182, 205, 255];
+/// Every label is white; the line under a Quickplay entry is a little softer.
+const TEXT: [u8; 4] = [255, 255, 255, 255];
+const MUTED: [u8; 4] = [226, 228, 240, 255];
+/// The screen as a whole is drawn this much smaller than its design pixels.
+const SHRINK: f32 = 0.84;
 const DANGER: [u8; 4] = [239, 82, 82, 255];
 
-/// The mark's place in the stacked title artwork (840 by 402 texels): the part above the name, and its shape.
-const MARK_CROP: [f32; 4] = [264.0 / 840.0, 6.0 / 402.0, 576.0 / 840.0, 242.0 / 402.0];
-const MARK_RATIO: f32 = (MARK_CROP[2] - MARK_CROP[0]) * 840.0 / ((MARK_CROP[3] - MARK_CROP[1]) * 402.0);
+/// The mark's place in the stacked title artwork (352 by 185 texels, with a transparent margin all round so the edges
+/// never blend with the neighbouring atlas texels): the part above the name, and its shape.
+const TITLE_TEXELS: [f32; 2] = [352.0, 185.0];
+const MARK_CROP: [f32; 4] = [112.0 / 352.0, 13.0 / 185.0, 240.0 / 352.0, 114.0 / 185.0];
+const MARK_RATIO: f32 = (MARK_CROP[2] - MARK_CROP[0]) * TITLE_TEXELS[0] / ((MARK_CROP[3] - MARK_CROP[1]) * TITLE_TEXELS[1]);
 
 /// Just the mark of the stacked title artwork.
 fn mark_of(icon: IconRef) -> IconRef {
@@ -94,19 +100,18 @@ struct Layout {
     /// The small mark at the bottom left, the version beside it and the notice line at the bottom right.
     brand: Bounds,
     version: [f32; 2],
-    notice_y: f32,
     sides: bool,
 }
 
 impl Layout {
     fn new(width: f32, height: f32, ratio: f32) -> Self {
-        let s = (height / 720.0).clamp(0.7, 2.4);
+        let s = (height / 720.0).clamp(0.7, 2.4) * SHRINK;
         let centre = (width / 2.0).round();
         let total = LOGO_HEIGHT + 22.0 + 3.0 * BUTTON + 2.0 * GAP + GAP + BUTTON;
         let top = ((height - total * s) / 2.0 - 8.0 * s).max(8.0 * s).round();
         let logo_h = LOGO_HEIGHT * s;
         // Over the column and narrower than it, as OneClient's mark and name stand over theirs.
-        let logo_w = (logo_h * ratio).min(COLUMN * s * 0.62);
+        let logo_w = (logo_h * ratio).min(COLUMN * s * 0.72);
         let logo_h = logo_w / ratio;
         let x = centre - COLUMN * s / 2.0;
         let first = top + (LOGO_HEIGHT + 22.0) * s;
@@ -114,7 +119,7 @@ impl Layout {
         let big = [0.0, 1.0, 2.0].map(|k| rect(x, first + k * (BUTTON + GAP) * s, COLUMN * s, BUTTON * s));
         let row = first + 3.0 * (BUTTON + GAP) * s;
         let half = (COLUMN - GAP) / 2.0 * s;
-        let sides = width >= WIDE * (height / 720.0).clamp(0.7, 2.4).min(1.0);
+        let sides = width >= WIDE * SHRINK * (height / 720.0).clamp(0.7, 2.4).min(1.0);
         let panel = PANEL * s;
         let margin = MARGIN * s;
         let right = width - margin - panel;
@@ -123,7 +128,7 @@ impl Layout {
         let edge = EDGE_GAP * s;
         let step = sq + 6.0 * s;
         let corner = [0.0, 1.0, 2.0, 3.0].map(|k| rect(width - edge - sq - (3.0 - k) * step, edge, sq, sq));
-        let brand_h = 20.0 * s;
+        let brand_h = 15.0 * s;
         let brand_w = brand_h * MARK_RATIO;
         Self {
             scale: s,
@@ -137,8 +142,7 @@ impl Layout {
             corner,
             api: rect(centre - sq * 0.6, height - edge - sq * 1.2, sq * 1.2, sq * 1.2),
             brand: rect(edge, height - edge - brand_h, brand_w, brand_h),
-            version: [edge + brand_w + 7.0 * s, height - edge - brand_h + (brand_h - 12.5 * 1.25 * s) / 2.0],
-            notice_y: height - edge - 14.0 * s,
+            version: [edge + brand_w + 6.0 * s, height - edge - brand_h + (brand_h - 11.0 * 1.25 * s) / 2.0],
             sides,
         }
     }
@@ -284,18 +288,18 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     if let Some(icon) = canvas.title_artwork {
         canvas.icon_ref(mark_of(icon), layout.brand)?;
     }
-    let name_style = text(canvas, 12.5, s);
+    let name_style = text(canvas, 11.0, s);
     let name = launcher::PRODUCT_NAME.to_uppercase();
     let name_width = canvas.measure(&name, name_style)?;
     canvas.text_line(&name, layout.version, name_width + 4.0, name_style, TEXT)?;
-    let version_style = text(canvas, 10.5, s);
-    let version_at = [layout.version[0] + name_width + 8.0 * s, layout.version[1] + 1.0 * s];
-    canvas.text_line(launcher::PRODUCT_VERSION, version_at, size[0] * 0.2, version_style, MUTED)?;
-    let notice = "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.";
+    // The version and the notice share one style.
     let small = text(canvas, 10.0, s);
+    let version_at = [layout.version[0] + name_width + 7.0 * s, layout.version[1] + 1.0 * s];
+    canvas.text_line(launcher::PRODUCT_VERSION, version_at, size[0] * 0.2, small, TEXT)?;
+    let notice = "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.";
     let width = canvas.measure(notice, small)?;
     if size[0] >= 1100.0 * s.min(1.0) {
-        canvas.text_line(notice, [size[0] - width - EDGE_GAP * s, layout.notice_y], width + 4.0, small, MUTED)?;
+        canvas.text_line(notice, [size[0] - width - EDGE_GAP * s, layout.version[1] + 1.0 * s], width + 4.0, small, TEXT)?;
     }
     // The square buttons: menu style, inbox, fullscreen and quit, then the Mod API.
     let (index, value) = view.settings_options.menu_style_switch();

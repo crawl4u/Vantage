@@ -55,6 +55,7 @@ fn paint(screen: &mut OreUiScreen, view: &MenuView, scrolls: &mut MenuScrolls<Me
                 title_artwork: None,
                 scrolls,
                 geometry: MenuGeometry::default(),
+                covered: false,
             },
             &mut frame,
         )
