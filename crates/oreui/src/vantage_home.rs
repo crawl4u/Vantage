@@ -114,9 +114,10 @@ impl Layout {
             small: [rect(x, row, half, BUTTON * s), rect(x + half + GAP * s, row, half, BUTTON * s)],
             quickplay: rect(margin, first, panel, 44.0 * s + 3.0 * ROW * s + 8.0 * s),
             account,
-            // Wide and tall enough that a turning head and outstretched arms never touch the edge.
-            character: rect(right + panel * 0.5 - 140.0 * s, (account[1] - 292.0 * s).max(0.0), 280.0 * s, 274.0 * s),
-            character_control: rect(right + panel * 0.5 - 140.0 * s, (account[1] - 278.0 * s).max(0.0), 280.0 * s, 350.0 * s),
+            // Cut off at the waist, as OneClient shows him: wide enough that a turning head and outstretched arms never
+            // touch the edge, and a taller picture behind it so only the upper body shows.
+            character: rect(right + panel * 0.5 - 140.0 * s, (account[1] - 224.0 * s).max(0.0), 280.0 * s, 206.0 * s),
+            character_control: rect(right + panel * 0.5 - 140.0 * s, (account[1] - 238.0 * s).max(0.0), 280.0 * s, 350.0 * s),
             side: [0.0, 1.0].map(|k| rect(right + k * (panel + GAP * s) / 2.0, first + (44.0 + GAP) * s, (panel - GAP * s) / 2.0, 36.0 * s)),
             corner,
             api: rect(centre - sq * 0.6, height - edge - sq * 1.2, sq * 1.2, sq * 1.2),

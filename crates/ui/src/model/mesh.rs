@@ -146,7 +146,7 @@ impl UiMesh {
         }
         for vertex in Arc::make_mut(&mut self.vertices) {
             let t = ((vertex.position[1] - start) / (end - start)).clamp(0.0, 1.0);
-            let keep = 1.0 - t * t;
+            let keep = 1.0 - t;
             vertex.color[3] = (f32::from(vertex.color[3]) * keep).round() as u8;
         }
         self
