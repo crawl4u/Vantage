@@ -33,7 +33,7 @@ const fn slider(min: f64, max: f64, step: f64) -> Kind {
 }
 
 /// Every option, in page order.
-pub const CONTROLS: [Control; 28] = [
+pub const CONTROLS: [Control; 34] = [
     Control { id: "fx_fog_on", label: "Fog", help: "Fades the distance into a colour of your choice.", section: "Fog", kind: Kind::Toggle },
     Control { id: "fx_fog_start", label: "Starts at", help: "Blocks from you where the fog begins.", section: "Fog", kind: slider(0.0, 200.0, 2.0) },
     Control { id: "fx_fog_end", label: "Full at", help: "Blocks from you where the fog is as thick as it gets.", section: "Fog", kind: slider(8.0, 400.0, 4.0) },
@@ -62,6 +62,12 @@ pub const CONTROLS: [Control; 28] = [
     Control { id: "fx_snd_mobs", label: "Mob idle sounds", help: "Mutes the grunts and groans mobs make while idle.", section: "Better Sounds", kind: Kind::Toggle },
     Control { id: "fx_snd_hurt", label: "Your hurt sound", help: "Mutes the sound you make when you take damage.", section: "Better Sounds", kind: Kind::Toggle },
     Control { id: "fx_snd_cave", label: "Cave ambience", help: "Mutes the eerie sounds underground.", section: "Better Sounds", kind: Kind::Toggle },
+    Control { id: "fx_nick_on", label: "Nick hider", help: "Hides the names floating over players.", section: "Nick hider", kind: Kind::Toggle },
+    Control { id: "fx_nick_self", label: "Hide my own name", help: "Hides your own nametag, even where the game would show it.", section: "Nick hider", kind: Kind::Toggle },
+    Control { id: "fx_nick_others", label: "Hide other players' names", help: "Hides every other player's nametag.", section: "Nick hider", kind: Kind::Toggle },
+    Control { id: "fx_tab_on", label: "Tab editor", help: "Adds details after players' names in the player list.", section: "Tab editor", kind: Kind::Toggle },
+    Control { id: "fx_tab_health", label: "Show health", help: "Adds each nearby player's health.", section: "Tab editor", kind: Kind::Toggle },
+    Control { id: "fx_tab_distance", label: "Show distance", help: "Adds how many blocks away each nearby player is.", section: "Tab editor", kind: Kind::Toggle },
 ];
 
 /// The screen effects' settings.
@@ -93,11 +99,17 @@ pub struct EffectSettings {
     pub snd_on: bool,
     /// Which kinds of sound Better Sounds silences: footsteps, weather, mobs, your hurt sound, caves.
     pub snd_kinds: [bool; 5],
+    pub nick_on: bool,
+    pub nick_self: bool,
+    pub nick_others: bool,
+    pub tab_on: bool,
+    pub tab_health: bool,
+    pub tab_distance: bool,
 }
 
 impl Default for EffectSettings {
     fn default() -> Self {
-        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 115.0, grade_contrast: 105.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5] }
+        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 115.0, grade_contrast: 105.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5], nick_on: false, nick_self: true, nick_others: false, tab_on: false, tab_health: true, tab_distance: true }
     }
 }
 
@@ -124,6 +136,12 @@ impl EffectSettings {
             (Kind::Toggle, "fx_snd_mobs") => Value::Toggle(self.snd_kinds[2]),
             (Kind::Toggle, "fx_snd_hurt") => Value::Toggle(self.snd_kinds[3]),
             (Kind::Toggle, "fx_snd_cave") => Value::Toggle(self.snd_kinds[4]),
+            (Kind::Toggle, "fx_nick_on") => Value::Toggle(self.nick_on),
+            (Kind::Toggle, "fx_nick_self") => Value::Toggle(self.nick_self),
+            (Kind::Toggle, "fx_nick_others") => Value::Toggle(self.nick_others),
+            (Kind::Toggle, "fx_tab_on") => Value::Toggle(self.tab_on),
+            (Kind::Toggle, "fx_tab_health") => Value::Toggle(self.tab_health),
+            (Kind::Toggle, "fx_tab_distance") => Value::Toggle(self.tab_distance),
             (Kind::Toggle, _) => Value::Toggle(self.blur_on),
             (Kind::Choice, "fx_fog_color") => Value::Choice(self.fog_colour, &COLOUR_NAMES),
             (Kind::Choice, "fx_vig_color") => Value::Choice(self.vig_colour, &COLOUR_NAMES),
@@ -184,6 +202,12 @@ impl EffectSettings {
             "fx_snd_mobs" => self.snd_kinds[2] = on,
             "fx_snd_hurt" => self.snd_kinds[3] = on,
             "fx_snd_cave" => self.snd_kinds[4] = on,
+            "fx_nick_on" => self.nick_on = on,
+            "fx_nick_self" => self.nick_self = on,
+            "fx_nick_others" => self.nick_others = on,
+            "fx_tab_on" => self.tab_on = on,
+            "fx_tab_health" => self.tab_health = on,
+            "fx_tab_distance" => self.tab_distance = on,
             "fx_sky_strength" => self.sky_strength = number(min, max),
             "fx_sky_top" => self.sky_top = index,
             "fx_sky_bottom" => self.sky_bottom = index,
@@ -477,6 +501,19 @@ mod reset_tests {
         s.set("fx_snd_steps", 1.0);
         s.reset_section("Better Sounds");
         assert!(s.snd_on && s.snd_kinds == [false; 5]);
+    }
+
+    #[test]
+    fn nick_hider_and_tab_editor_start_off_with_their_options_ready() {
+        let d = EffectSettings::default();
+        assert!(!d.nick_on && !d.tab_on, "both wait for their switch");
+        assert!(d.nick_self && !d.nick_others, "hiding your own name is the first thing it does");
+        assert!(d.tab_health && d.tab_distance);
+        let mut s = d.clone();
+        s.set("fx_tab_on", 1.0);
+        s.set("fx_tab_health", 0.0);
+        s.reset_section("Tab editor");
+        assert!(s.tab_on && s.tab_health, "a reset restores the options, not the switch");
     }
 
     #[test]

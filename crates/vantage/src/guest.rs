@@ -484,6 +484,9 @@ struct State {
     /// What the gameplay mods last told the host, when, and whether the host refused.
     gameplay_sent: GameplayWanted,
     gameplay_at: f64,
+    /// Whether the Tab editor's player-list details are on the host, and when they were last refreshed.
+    tab_sent: bool,
+    tab_at: f64,
     gameplay_refused: bool,
     /// The mod's own toggle sprint / toggle sneak latches (they survive an inventory, unlike the host's).
     sprint_latch: bool,
@@ -546,6 +549,8 @@ struct GameplayWanted {
     hurt: Option<(bool, u32, bool)>,
     /// Nametags: no background, scale in percent, shadow, own name.
     names: Option<(bool, u32, bool, bool)>,
+    /// Nick hider: hide my own nametag, hide the others' (while it is on).
+    nick: Option<(bool, bool)>,
 }
 
 /// Whether Vantage's own block outline is switched on, so the client can drop its default one.
@@ -1041,6 +1046,7 @@ impl State {
         self.sync_chat_places();
         self.sync_hurt();
         self.sync_gameplay();
+        self.sync_tab_roster();
         self.sync_cursor();
         let Ok(Some(world)) = crate::hive_host::counted(|| player_state::read_world()) else {
             self.have_world = false;
@@ -1344,6 +1350,7 @@ impl State {
             weather: g.weather_on.then_some(g.weather),
             hurt: g.hurt_camera(),
             names: g.nametags.then(|| (g.name_no_background, (g.nametag_scale() * 100.0).round() as u32, g.name_shadow, g.name_self)),
+            nick: self.settings.effects.nick_on.then_some((self.settings.effects.nick_self, self.settings.effects.nick_others)),
         };
         // The camera and the time are sent every frame while on (the host's sky and camera follow the latest value
         // and the server's own updates overwrite an override sent only now and then); the rest once a second.
@@ -1405,21 +1412,91 @@ impl State {
                 border_color: None,
                 background_color: no_background.then_some(render::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }),
             })));
-            // Your own tag is a rule now: `shown` draws it, none leaves the game's choice.
-            let rules = match wanted.names {
-                Some((_, _, _, true)) => vec![presentation::NametagRule {
-                    actors: presentation::ActorSelector::LocalPlayer,
-                    hud_hidden: None,
-                    visibility: presentation::NametagVisibility::Shown,
-                }],
-                _ => Vec::new(),
-            };
-            note("own nametag", presentation::set_nametag_rules(&rules));
+        }
+        if wanted.names != prev.names || wanted.nick != prev.nick || (due && (wanted.names.is_some() || wanted.nick.is_some())) {
+            // Tags are rules: your own tag is `shown` for the Nametags option, the Nick hider hides the others' (every
+            // player, then yours back to the game's choice) and then perhaps yours; the last rule that covers a tag decides.
+            let own = |visibility| presentation::NametagRule { actors: presentation::ActorSelector::LocalPlayer, hud_hidden: None, visibility };
+            let mut rules = Vec::new();
+            let show_own = matches!(wanted.names, Some((_, _, _, true)));
+            if let Some((hide_self, hide_others)) = wanted.nick {
+                if hide_others {
+                    rules.push(presentation::NametagRule { actors: presentation::ActorSelector::Players, hud_hidden: None, visibility: presentation::NametagVisibility::Hidden });
+                }
+                rules.push(own(if show_own { presentation::NametagVisibility::Shown } else { presentation::NametagVisibility::Native }));
+                if hide_self {
+                    rules.push(own(presentation::NametagVisibility::Hidden));
+                }
+            } else if show_own {
+                rules.push(own(presentation::NametagVisibility::Shown));
+            }
+            note("nametag rules", presentation::set_nametag_rules(&rules));
         }
         // Said once per change, naming what the host refused and why.
         if !failed.is_empty() && !self.gameplay_refused {
             self.gameplay_refused = true;
             let _ = host_hud::local_message(&format!("Vantage: the host refused {}.", failed.join("; ")));
+        }
+    }
+
+    /// Tab editor: after each nearby player's name in the player list, their health and how far away they are, refreshed
+    /// twice a second; switching it off takes the details away again.
+    #[inline(never)]
+    fn sync_tab_roster(&mut self) {
+        let fx = &self.settings.effects;
+        let (on, health, distance) = (fx.tab_on && (fx.tab_health || fx.tab_distance), fx.tab_health, fx.tab_distance);
+        if !on {
+            if self.tab_sent {
+                self.tab_sent = false;
+                let _ = presentation::set_annotations(&[]);
+            }
+            return;
+        }
+        if self.clock - self.tab_at < 0.5 {
+            return;
+        }
+        self.tab_at = self.clock;
+        let Ok(actors) = crate::hive_host::counted(|| player_state::read_actors_limited(48)) else { return };
+        let grey = render::Rgba { r: 0.72, g: 0.74, b: 0.82, a: 1.0 };
+        let annotations: Vec<presentation::Annotation> = actors
+            .iter()
+            .filter(|observed| observed.actor.player && observed.actor.runtime_id != 0)
+            .take(48)
+            .map(|observed| {
+                let actor = &observed.actor;
+                let mut spans = Vec::new();
+                if health {
+                    if let Some(points) = actor.health {
+                        let full = observed.max_health.unwrap_or(20.0).max(1.0);
+                        let mix = (points / full).clamp(0.0, 1.0);
+                        spans.push(presentation::TextSpan { text: format!("{} HP", points.round() as i32), color: render::Rgba { r: 1.0 - 0.6 * mix, g: 0.35 + 0.55 * mix, b: 0.35, a: 1.0 } });
+                    }
+                }
+                if distance {
+                    let d = [actor.position.0 as f64 - self.feet_exact[0], actor.position.1 as f64 - self.feet_exact[1], actor.position.2 as f64 - self.feet_exact[2]];
+                    let blocks = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                    spans.push(presentation::TextSpan { text: format!("{blocks:.0}m"), color: grey });
+                }
+                presentation::Annotation {
+                    runtime_id: actor.runtime_id,
+                    nametag: Vec::new(),
+                    nametag_position: presentation::AnnotationPosition::After,
+                    roster: spans,
+                    roster_position: presentation::AnnotationPosition::After,
+                }
+            })
+            .collect();
+        match presentation::set_annotations(&annotations) {
+            Ok(()) => self.tab_sent = true,
+            Err(error) => {
+                // Said once: the host refused the details (the players grant).
+                if self.tab_sent || !self.gameplay_refused {
+                    self.gameplay_refused = true;
+                    let clean: String = error.chars().filter(|c| !c.is_control()).take(80).collect();
+                    let _ = host_hud::local_message(&format!("Vantage: the host refused the tab editor: {clean}."));
+                }
+                self.tab_sent = false;
+            }
         }
     }
 
