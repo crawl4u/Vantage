@@ -223,6 +223,8 @@ pub struct UiPresentationRuntime {
     menu_artwork_loader: menu_artwork::ArtworkLoader,
     /// This frame's clock in seconds, which engine screen animations paint at.
     menu_seconds: f64,
+    /// Where the menu's character fades out, as fractions of its picture's height: from here to there.
+    menu_preview_fade: Option<(f32, f32)>,
     scene_clocks: super::scene_stack::SceneClocks,
     /// The drawing scene's transition event clocks.
     scene_clock: std::collections::BTreeMap<String, f64>,

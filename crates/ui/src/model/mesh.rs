@@ -137,6 +137,21 @@ impl UiMesh {
         )
     }
 
+    /// Fades the mesh out from `start` to `end` of its height (positions run 0 at the top to 1 at the bottom of its
+    /// bounds): untouched above `start`, transparent from `end` down.
+    #[must_use]
+    pub fn with_vertical_fade(mut self, start: f32, end: f32) -> Self {
+        if !(start.is_finite() && end.is_finite()) || end <= start {
+            return self;
+        }
+        for vertex in Arc::make_mut(&mut self.vertices) {
+            let t = ((vertex.position[1] - start) / (end - start)).clamp(0.0, 1.0);
+            let keep = (1.0 - t).powf(1.3);
+            vertex.color[3] = (f32::from(vertex.color[3]) * keep).round() as u8;
+        }
+        self
+    }
+
     /// Fades vertex tint while retaining topology and texture bindings.
     pub fn with_opacity(mut self, opacity: f32) -> Self {
         let opacity = if opacity.is_finite() {
@@ -301,5 +316,20 @@ impl UiMesh {
     }
     pub fn batches(&self) -> &[UiMeshBatch] {
         &self.batches
+    }
+}
+
+#[cfg(test)]
+mod fade_tests {
+    use super::*;
+
+    #[test]
+    fn a_vertical_fade_keeps_the_top_and_clears_the_bottom() {
+        let quad = UiMesh::sprite(0, [0., 0., 1., 1.], [255; 4], UiBlendMode::Alpha).unwrap().with_vertical_fade(0.4, 0.9);
+        let alpha_at = |y: f32| quad.vertices().iter().find(|v| (v.position[1] - y).abs() < 1e-3).map(|v| v.color[3]).unwrap();
+        assert_eq!(alpha_at(0.0), 255, "above the fade nothing changes");
+        assert_eq!(alpha_at(1.0), 0, "past its end nothing shows");
+        let plain = UiMesh::sprite(0, [0., 0., 1., 1.], [255; 4], UiBlendMode::Alpha).unwrap();
+        assert_eq!(plain.clone().with_vertical_fade(0.5, 0.5).vertices()[2].color[3], 255, "an empty range does nothing");
     }
 }

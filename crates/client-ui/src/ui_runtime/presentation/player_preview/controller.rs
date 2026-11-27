@@ -19,6 +19,8 @@ pub struct MenuPreviewConfig {
     pub idle_animation: bool,
     /// Turns the character this many degrees a second while no one is dragging it.
     pub spin_degrees_per_second: f32,
+    /// The bottom part of the clip, as a fraction of its height, over which the character fades out; 0 for none.
+    pub fade_bottom: f32,
 }
 
 impl MenuPreviewConfig {
@@ -29,11 +31,13 @@ impl MenuPreviewConfig {
         fit_to_control: false,
         idle_animation: false,
         spin_degrees_per_second: 0.0,
+        fade_bottom: 0.0,
     };
 
     /// The Vantage title: the dressing-room character, slowly turning.
     pub const SPINNING: Self = Self {
         spin_degrees_per_second: 24.0,
+        fade_bottom: 0.4,
         ..Self::DRESSING_ROOM
     };
 
@@ -53,6 +57,7 @@ impl MenuPreviewConfig {
             fit_to_control: false,
             idle_animation: false,
             spin_degrees_per_second: 0.0,
+            fade_bottom: 0.0,
         }
     }
 
@@ -303,6 +308,13 @@ impl UiPresentationRuntime {
             UiNode::new(parent, None, rect(clip[0], clip[1], clip[2], clip[3])?)
                 .with_clip_children(true),
         );
+        // The character's mesh replaces this sprite; a fade is applied to that mesh, by how far down the picture each
+        // vertex lies (see `gui_models`), from where the fade starts to the clip's bottom edge.
+        let height = (frame[3] - frame[1]).max(f32::EPSILON);
+        self.menu_preview_fade = (config.fade_bottom > 0.0).then(|| {
+            let fade_top = clip[3] - config.fade_bottom.clamp(0.0, 1.0) * (clip[3] - clip[1]);
+            ((fade_top - frame[1]) / height, (clip[3] - frame[1]) / height)
+        });
         let id = UiNodeId::new(*next);
         *next += 1;
         nodes.push(

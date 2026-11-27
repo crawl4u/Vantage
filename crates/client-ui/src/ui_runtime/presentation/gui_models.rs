@@ -506,6 +506,8 @@ impl UiPresentationRuntime {
                     };
                     let mesh = if glint {
                         modulated(&player, [255; 4], true)
+                    } else if let Some((start, end)) = self.menu_preview_fade.filter(|_| !targets.in_hud) {
+                        Some(Arc::new((*player).clone().with_vertical_fade(start, end)))
                     } else {
                         Some(Arc::clone(&player))
                     };
@@ -615,6 +617,11 @@ impl UiPresentationRuntime {
                         .flatten()
                 })
         });
+        // A menu character that fades out at the bottom (the Vantage title) has its mesh faded by height.
+        let player = match (self.menu_preview_fade.filter(|_| !targets.in_hud), player) {
+            (Some((start, end)), Some(player)) => Some(Arc::new((*player).clone().with_vertical_fade(start, end))),
+            (_, player) => player,
+        };
         replace_model_icons(
             nodes,
             Some(targets),

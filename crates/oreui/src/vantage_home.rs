@@ -65,7 +65,10 @@ struct Layout {
     small: [Bounds; 2],
     quickplay: Bounds,
     account: Bounds,
+    /// Where the character shows (it fades out at the bottom) and the larger area it is drawn to fill, so only the
+    /// upper body fits.
     character: Bounds,
+    character_control: Bounds,
     side: [Bounds; 2],
     /// The square buttons along the top right: menu style, inbox, fullscreen and quit.
     corner: [Bounds; 4],
@@ -111,7 +114,9 @@ impl Layout {
             small: [rect(x, row, half, BUTTON * s), rect(x + half + GAP * s, row, half, BUTTON * s)],
             quickplay: rect(margin, first, panel, 44.0 * s + 3.0 * ROW * s + 8.0 * s),
             account,
-            character: rect(right + panel * 0.5 - 62.0 * s, account[1] - 190.0 * s, 124.0 * s, 180.0 * s),
+            // Wide and tall enough that a turning head and outstretched arms never touch the edge.
+            character: rect(right + panel * 0.5 - 140.0 * s, (account[1] - 292.0 * s).max(0.0), 280.0 * s, 274.0 * s),
+            character_control: rect(right + panel * 0.5 - 140.0 * s, (account[1] - 278.0 * s).max(0.0), 280.0 * s, 400.0 * s),
             side: [0.0, 1.0].map(|k| rect(right + k * (panel + GAP * s) / 2.0, first + (44.0 + GAP) * s, (panel - GAP * s) / 2.0, 36.0 * s)),
             corner,
             api: rect(centre - sq * 0.6, height - edge - sq * 1.2, sq * 1.2, sq * 1.2),
@@ -375,7 +380,7 @@ fn account(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Result<
     button(canvas, view, layout.side[0], Art::Chat, "Social", go(MenuScreen::Friends), s * 0.9)?;
     button(canvas, view, layout.side[1], Art::Paintbrush, "Skins", go(MenuScreen::DressingRoom), s * 0.9)?;
     let stage = layout.character;
-    Ok(Some(CharacterPreview { control: stage, clip: stage }))
+    Ok(Some(CharacterPreview { control: layout.character_control, clip: stage }))
 }
 
 /// The account list under the account button: every saved account with the active one ticked, and a row to add one.
