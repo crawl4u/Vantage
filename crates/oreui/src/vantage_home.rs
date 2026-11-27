@@ -76,6 +76,7 @@ struct Layout {
     api: Bounds,
     /// The small mark at the bottom left, the version beside it and the notice line at the bottom right.
     brand: Bounds,
+    /// The left edge of the footer text and the height of its middle, level with the middle of the mark.
     version: [f32; 2],
     sides: bool,
 }
@@ -122,7 +123,7 @@ impl Layout {
             corner,
             api: rect(centre - sq * 0.6, height - edge - sq * 1.2, sq * 1.2, sq * 1.2),
             brand: rect(edge, height - edge - brand_h, brand_w, brand_h),
-            version: [edge + brand_w + 6.0 * s, height - edge - brand_h + (brand_h - 11.0 * 1.25 * s) / 2.0],
+            version: [edge + brand_w + 6.0 * s, height - edge - brand_h / 2.0],
             sides,
         }
     }
@@ -277,18 +278,20 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     }
     // The brand at the bottom left, and the notice at the bottom right.
     rounded::logo(canvas, layout.brand, Some(vantage_gui::logo::Part::Mark), None)?;
-    let name_style = text(canvas, 11.0, s);
+    // The footer: the name, then the version and the notice, small and translucent, each centred on the mark's middle.
+    let name_style = text(canvas, 9.5, s);
     let name = launcher::PRODUCT_NAME.to_uppercase();
     let name_width = canvas.measure(&name, name_style)?;
-    canvas.text_line(&name, layout.version, name_width + 4.0, name_style, TEXT)?;
-    // The version and the notice share one style.
-    let small = text(canvas, 10.0, s);
-    let version_at = [layout.version[0] + name_width + 7.0 * s, layout.version[1] + 1.0 * s];
-    canvas.text_line(launcher::PRODUCT_VERSION, version_at, size[0] * 0.2, small, TEXT)?;
+    let centred_line = |size: f32| layout.version[1] - size * 1.25 * s / 2.0;
+    canvas.text_line(&name, [layout.version[0], centred_line(9.5)], name_width + 4.0, name_style, TEXT)?;
+    let small = text(canvas, 8.5, s);
+    let glass = [255, 255, 255, 150];
+    let version_at = [layout.version[0] + name_width + 6.0 * s, centred_line(8.5)];
+    canvas.text_line(launcher::PRODUCT_VERSION, version_at, size[0] * 0.2, small, glass)?;
     let notice = "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.";
     let width = canvas.measure(notice, small)?;
     if size[0] >= 1100.0 * s.min(1.0) {
-        canvas.text_line(notice, [size[0] - width - EDGE_GAP * s, layout.version[1] + 1.0 * s], width + 4.0, small, TEXT)?;
+        canvas.text_line(notice, [size[0] - width - EDGE_GAP * s, centred_line(8.5)], width + 4.0, small, glass)?;
     }
     // The square buttons: menu style, inbox, fullscreen and quit, then the Mod API.
     let (index, value) = view.settings_options.menu_style_switch();
@@ -365,12 +368,22 @@ fn quickplay(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Resul
     Ok(())
 }
 
+/// The name on the account button: the active saved account's gamertag (the one ticked in its list), else the profile's
+/// or the display name.
+fn account_name(view: &MenuView) -> String {
+    view.feeds
+        .accounts
+        .iter()
+        .find(|account| view.feeds.account_active_id.as_deref() == Some(account.id.as_str()) && !account.gamertag.is_empty())
+        .map_or_else(|| launcher::menu::profile::current_name(view).to_owned(), |account| account.gamertag.clone())
+}
+
 /// The player's character with the account under it, and the social and wardrobe buttons.
 fn account(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Result<Option<CharacterPreview>, PaintError> {
     let s = layout.scale;
     let (label, action) = match view.auth_state {
         AuthState::SignedOut | AuthState::Failed(_) => ("Sign in".to_owned(), MenuAction::StartSignIn),
-        _ => (view.display_name.clone(), MenuAction::ToggleAccountMenu),
+        _ => (account_name(view), MenuAction::ToggleAccountMenu),
     };
     button(canvas, view, layout.account, Art::User, &label, Some(action), s)?;
     if action == MenuAction::ToggleAccountMenu {
