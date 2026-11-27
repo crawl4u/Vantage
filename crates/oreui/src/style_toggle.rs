@@ -1,10 +1,13 @@
 //! The small square button that switches the menus between the styles, in the same top right spot on every style's home
 //! and pause screens so it works from the start menu and in game.
 
-use launcher::menu::MenuView;
+use launcher::menu::{MenuAction, MenuView};
 use ui_engine::engine::screen::PaintError;
 
-use super::paint::Canvas;
+use super::{
+    paint::Canvas,
+    widgets::{self, Variant},
+};
 
 /// Draws the toggle in the top right corner of a `size` screen.
 pub(super) fn draw(
@@ -12,14 +15,24 @@ pub(super) fn draw(
     view: &MenuView,
     size: [f32; 2],
 ) -> Result<(), PaintError> {
-    super::vantage_home::draw_style_square(canvas, view, size)
+    let (index, value) = view.settings_options.menu_style_switch();
+    let bounds = super::vantage_home::style_square_bounds(size);
+    widgets::button(
+        canvas,
+        view,
+        bounds,
+        Variant::Neutral,
+        "",
+        Some(MenuAction::SettingsOption(index, value)),
+    )?;
+    super::vantage_home::draw_style_icon(canvas, bounds)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::review_tests::paint;
-    use launcher::menu::{MenuAction, settings_options::{SettingId, menu_style::MenuStyle}};
+    use launcher::menu::settings_options::{SettingId, menu_style::MenuStyle};
     use std::sync::Arc;
 
     fn toggle_hit(view: &MenuView, size: [f32; 2]) -> (MenuAction, [f32; 4]) {

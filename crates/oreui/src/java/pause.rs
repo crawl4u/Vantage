@@ -133,7 +133,7 @@ pub(crate) fn draw(
             unit,
         )?;
     }
-    home::button_toggle(canvas, view, size)?;
+    home::button_toggle(canvas, view, size, unit)?;
     canvas.end_focus_region(screen);
     let stage = px(layout.character);
     Ok(

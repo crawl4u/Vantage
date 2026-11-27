@@ -226,22 +226,14 @@ fn recent(view: &MenuView) -> Vec<Recent> {
     rows
 }
 
-/// Draws the menu-style switch as the Vantage title does, in the same spot, for the other styles' home and pause screens.
-pub(crate) fn draw_style_square(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2]) -> Result<(), PaintError> {
-    let layout = Layout::new(size[0], size[1], logo::SIZE[0] / logo::SIZE[1]);
-    let (index, value) = view.settings_options.menu_style_switch();
-    let previous_face = canvas.face_name.replace(MENU_FACE);
-    let result = (|| {
-        let s = layout.scale;
-        let hovered = square(canvas, view, layout.corner[0], Art::Creeper, MenuAction::SettingsOption(index, value), s, false)?;
-        if hovered {
-            let name = format!("Menu style: {}", view.settings_options.menu_style().label());
-            tooltip(canvas, layout.corner[0], &name, s, false, size[0])?;
-        }
-        Ok(())
-    })();
-    canvas.face_name = previous_face;
-    result
+/// Where the menu-style switch sits, the same top right square on every style's home and pause screens.
+pub(crate) fn style_square_bounds(size: [f32; 2]) -> Bounds {
+    Layout::new(size[0], size[1], logo::SIZE[0] / logo::SIZE[1]).corner[0]
+}
+
+/// The switch's picture, drawn over the button of whichever style is showing.
+pub(crate) fn draw_style_icon(canvas: &mut Canvas<'_>, bounds: Bounds) -> Result<(), PaintError> {
+    rounded::icon(canvas, Art::Creeper, centred(bounds, (bounds[2] - bounds[0]) * 0.52), TEXT)
 }
 
 /// Draws the Vantage title and returns where the player's character stands for the adapter to draw.

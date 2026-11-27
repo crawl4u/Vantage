@@ -155,7 +155,7 @@ fn draw_screen(
         size,
         unit,
     )?;
-    button_toggle(canvas, view, size)?;
+    button_toggle(canvas, view, size, unit)?;
     canvas.end_focus_region(screen);
     let stage = px(layout.character);
     Ok(
@@ -268,13 +268,24 @@ fn footer(
     Ok(())
 }
 
-/// The corner square that switches to the next menu style: the same small square, in the same spot, on every style.
+/// The corner square that switches to the next menu style: a Java button in the same spot as on every style.
 pub(super) fn button_toggle(
     canvas: &mut Canvas<'_>,
     view: &MenuView,
     size: [f32; 2],
+    unit: f32,
 ) -> Result<(), PaintError> {
-    crate::vantage_home::draw_style_square(canvas, view, size)
+    let (index, value) = view.settings_options.menu_style_switch();
+    let bounds = crate::vantage_home::style_square_bounds(size);
+    button::draw(
+        canvas,
+        view,
+        bounds,
+        "",
+        Some(MenuAction::SettingsOption(index, value)),
+        unit,
+    )?;
+    crate::vantage_home::draw_style_icon(canvas, bounds)
 }
 
 #[cfg(test)]
