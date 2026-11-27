@@ -115,6 +115,52 @@ fn java_screens_draw_only_when_chosen_and_installed() {
 }
 
 #[test]
+fn the_vantage_title_offers_its_actions_inside_the_window_and_the_styles_take_turns() {
+    let mut view = MenuView::new(true, "Player".into());
+    view.screen = MenuScreen::Home;
+    view.local_worlds.replace(vec![launcher::menu::LocalWorldCard {
+        name: "Survival".into(),
+        game_mode: "Survival".into(),
+        world_type: "Default".into(),
+        server: String::new(),
+        date: "today".into(),
+        size: "1 MB".into(),
+        thumbnail: None,
+    }]);
+    assert!(crate::vantage_home::selected(&view), "Vantage is the style a new install starts with");
+    let toggle = view.settings_options.menu_style_switch();
+    for size in [[1280.0, 720.0], [1920.0, 1080.0], [800.0, 600.0]] {
+        let (hits, _) = paint(false, size, |canvas| {
+            crate::vantage_home::draw(canvas, &view, size).unwrap();
+        });
+        for action in [
+            MenuAction::Navigate(MenuScreen::Play),
+            MenuAction::Navigate(MenuScreen::Servers),
+            MenuAction::Navigate(MenuScreen::Social),
+            MenuAction::Navigate(MenuScreen::Settings),
+            MenuAction::OpenSettingsSection(SettingSection::Mods.definition().index),
+            MenuAction::SettingsOption(toggle.0, toggle.1),
+        ] {
+            let rect = hits.iter().find(|(hit, _)| *hit == action).map(|(_, rect)| *rect).unwrap_or_else(|| panic!("{action:?} at {size:?}"));
+            assert!(rect.max().x() <= size[0] + 0.5 && rect.max().y() <= size[1] + 0.5, "{action:?} leaves {size:?}");
+        }
+    }
+    // The side panels show on a wide window: a recent world is one press from playing.
+    let (hits, _) = paint(false, [1280.0, 720.0], |canvas| {
+        crate::vantage_home::draw(canvas, &view, [1280.0, 720.0]).unwrap();
+    });
+    assert!(hits.iter().any(|(hit, _)| *hit == MenuAction::PlayLocalWorld(0)));
+    assert!(hits.iter().any(|(hit, _)| *hit == MenuAction::Navigate(MenuScreen::DressingRoom)));
+    // The style button goes Bedrock, Java, Vantage and round again.
+    let mut style = MenuStyle::Bedrock;
+    for expected in [MenuStyle::Java, MenuStyle::Vantage, MenuStyle::Bedrock] {
+        style = style.other();
+        assert_eq!(style, expected);
+    }
+    assert!(MenuStyle::Vantage.java_screens() && MenuStyle::Java.java_screens() && !MenuStyle::Bedrock.java_screens());
+}
+
+#[test]
 fn the_java_title_offers_every_home_action_inside_the_window() {
     let view = java_view();
     let toggle = view.settings_options.menu_style_switch();

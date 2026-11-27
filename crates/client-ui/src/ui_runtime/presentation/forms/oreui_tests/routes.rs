@@ -176,6 +176,7 @@ fn home_owns_oreui_actions_and_directional_focus() {
         glint: false,
     });
     let mut view = MenuView::new(true, "Player".into());
+    launcher::test_support::use_bedrock_style(&mut view);
     view.auth_state = AuthState::Authenticated;
     let hits = append(&mut presentation, &view, [1280.0, 720.0]);
     for action in [

@@ -7,7 +7,7 @@ use super::cosmetics;
 use super::{
     Fixture, GUI_SCALE, KEYBOARD_SIZE, SIZE, SMALL_SIZE, SettingId, SettingSection, State,
     TALL_SIZE, chat, collection_reveal, hud_surface, local_identity, minecraft_import, out_of_game,
-    roster, settings, settings_screens, shader_options, shader_pack, updates, vantage_live, vantage_mods, vantage_scene, vantage_options, vantage_shell,
+    roster, settings, settings_screens, shader_options, shader_pack, updates, vantage_mods, vantage_scene, vantage_options, vantage_shell,
 };
 
 /// A capture at GUI scale 1 that needs no game assets.
@@ -91,94 +91,10 @@ pub(super) const STATES: &[State] = &[
         fixture: || vantage_mods::fixture(vantage_ui::mods::Filter::Favorites, "zzz"),
     },
     State {
-        name: "vantage-live-mods",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::fixture(0, ""),
-    },
-    State {
-        name: "vantage-live-mods-hud",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::fixture(2, ""),
-    },
-    State {
-        name: "vantage-search-options",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::fixture(0, "opacity"),
-    },
-    State {
-        name: "vantage-live-mods-light",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::light(),
-    },
-    State {
         name: "vantage-gui-demo",
         size: SIZE,
         gui_scale: GUI_SCALE,
         fixture: vantage_scene::demo,
-    },
-    State {
-        name: "vantage-page-general",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::settings(6),
-    },
-    State {
-        name: "vantage-page-menu-blur",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::settings(16),
-    },
-    State {
-        name: "vantage-page-time-changer",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::settings(11),
-    },
-    State {
-        name: "vantage-page-cps-limiter",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::settings(19),
-    },
-    State {
-        name: "vantage-page-style",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::settings(2),
-    },
-    State {
-        name: "vantage-page-layout",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::settings(1),
-    },
-    State {
-        name: "vantage-page-crosshair",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::settings(5),
-    },
-    State {
-        name: "vantage-page-sharing",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::settings(26),
-    },
-    State {
-        name: "vantage-page-zoom",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::settings(4),
-    },
-    State {
-        name: "vantage-page-choice-list",
-        size: SIZE,
-        gui_scale: GUI_SCALE,
-        fixture: || vantage_live::choice(2, "text_color"),
     },
     State {
         name: "vantage-options",

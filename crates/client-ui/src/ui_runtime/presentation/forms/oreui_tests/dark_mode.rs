@@ -16,6 +16,7 @@ use ui_engine::text_metrics::TextMetrics;
 fn home_quit_confirmation_uses_oreui_without_a_legacy_popup_and_traps_clicks() {
     let mut runtime = UiPresentationRuntime::new(fixture_font()).unwrap();
     let mut view = MenuView::new(true, "Player".into());
+    launcher::test_support::use_bedrock_style(&mut view);
     view.dialog = Some(launcher::menu::MenuDialog::Exit);
     set_dark(&mut view, true);
     runtime.set_menu_view(Some(view));
@@ -93,6 +94,7 @@ fn dark_mode_applies_immediately_and_restores_the_default_without_changing_input
     ] {
         let mut runtime = UiPresentationRuntime::new(fixture_font()).unwrap();
         let mut view = MenuView::new(true, "Player".into());
+        launcher::test_support::use_bedrock_style(&mut view);
         view.screen = screen;
         // An appearance change must not depend on the motion setting.
         let motion = SETTINGS_OPTIONS

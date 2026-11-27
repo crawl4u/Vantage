@@ -1,6 +1,6 @@
 use super::{MenuRuntime, UiPoint, UiPresentationRuntime};
 use launcher::{
-    menu::{MenuAction, settings_options::menu_style::MenuStyle},
+    menu::MenuAction,
     shader_options::{Action, Input},
 };
 
@@ -35,7 +35,7 @@ pub(super) fn update_slider(
         // Java's sliders click when the handle is let go.
         if menu.settings_input.slider_drag.is_some()
             && !pointer_pressed
-            && menu.settings_options.menu_style() == MenuStyle::Java
+            && menu.settings_options.menu_style().java_screens()
         {
             presentation.play_menu_click();
         }

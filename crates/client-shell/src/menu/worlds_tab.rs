@@ -339,7 +339,7 @@ impl MenuRuntime {
     pub fn world_double_press(&mut self, action: MenuAction, now: f64) -> Option<MenuAction> {
         use launcher::menu::settings_options::menu_style::MenuStyle;
         // The server lists are Java-style only; the Bedrock ones keep their own presses.
-        let java = self.settings_options.menu_style() == MenuStyle::Java;
+        let java = self.settings_options.menu_style().java_screens();
         let play = match action {
             MenuAction::SelectPlayWorld(index) => MenuAction::JoinPlayWorld(index),
             MenuAction::SelectSaved(index) if java => MenuAction::PlaySaved(index),
@@ -364,7 +364,7 @@ impl MenuRuntime {
             && self.dialog.is_none()
             && !self.is_connecting()
             && self.field.is_none()
-            && self.settings_options.menu_style() == MenuStyle::Java
+            && self.settings_options.menu_style().java_screens()
             && self.input_mode.navigation()
         {
             return match self.focused_action() {
@@ -378,7 +378,7 @@ impl MenuRuntime {
             || self.is_connecting()
             || self.local_screen_open()
             || self.field.is_some()
-            || self.settings_options.menu_style() != MenuStyle::Java
+            || !self.settings_options.menu_style().java_screens()
         {
             return None;
         }

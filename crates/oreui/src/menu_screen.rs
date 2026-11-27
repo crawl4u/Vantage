@@ -10,7 +10,7 @@ use super::{
     CharacterPreview, Look, OreUiScreen, add_server, death, dressing_room, friends, home, inbox,
     java, modal, motion, paint,
     paint::{Canvas, EntranceScope},
-    pause, play, profile, progress, scroll_focus, settings, theme, world_settings,
+    pause, play, profile, progress, scroll_focus, settings, theme, vantage_home, world_settings,
 };
 use launcher::menu::{
     MenuAction, MenuScreen, MenuView,
@@ -303,6 +303,11 @@ impl Screen for OreUiScreen {
                 MenuScreen::Death => {
                     canvas.capture_focus = true;
                     death::draw(&mut canvas, view, size, translate)?;
+                    focus = Some(focus_actions(&canvas));
+                }
+                MenuScreen::Home if vantage_home::selected(view) => {
+                    canvas.capture_focus = true;
+                    character_preview = vantage_home::draw(&mut canvas, view, size)?;
                     focus = Some(focus_actions(&canvas));
                 }
                 MenuScreen::Home if java::selected(view, &canvas) => {

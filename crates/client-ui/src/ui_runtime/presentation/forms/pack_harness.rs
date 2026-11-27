@@ -777,7 +777,8 @@ fn start_screen_text_resolves_through_the_language_table() {
     };
     let mut runtime = UiRuntime::new(1);
     runtime.set_lang_catalog(Arc::new(lang));
-    let view = launcher::menu::MenuView::new(true, "Player".to_owned());
+    let mut view = launcher::menu::MenuView::new(true, "Player".to_owned());
+    launcher::test_support::use_bedrock_style(&mut view);
     presentation.set_menu_view(Some(view));
     let dpi = DpiScale::new(1.0).unwrap();
     let metrics = TextMetrics::for_viewport([1280, 720], dpi, None);

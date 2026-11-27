@@ -66,6 +66,9 @@ mod tests {
         let size = [1280.0, 720.0];
         let mut view = MenuView::new(true, "Fixture".into());
         let index = SettingId::MenuStyle.index() as u16;
+        // A new install starts on Vantage; this is the Bedrock screen, so it starts there.
+        let options = Arc::make_mut(&mut view.settings_options);
+        assert!(options.set(index.into(), MenuStyle::Bedrock.value()));
         let (action, bounds) = toggle_hit(&view, size);
         assert_eq!(
             action,
@@ -78,9 +81,10 @@ mod tests {
         let options = Arc::make_mut(&mut view.settings_options);
         assert!(options.set(index.into(), MenuStyle::Java.value()));
         let (action, _) = toggle_hit(&view, size);
+        // From Java the style button goes on to Vantage, and from Vantage back to Bedrock.
         assert_eq!(
             action,
-            MenuAction::SettingsOption(index, MenuStyle::Bedrock.value())
+            MenuAction::SettingsOption(index, MenuStyle::Vantage.value())
         );
     }
 }

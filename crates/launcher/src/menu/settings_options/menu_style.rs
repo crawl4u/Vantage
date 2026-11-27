@@ -1,5 +1,5 @@
-//! The menu style option: the Bedrock look or the Java look for the title, pause and Options
-//! screens. The same menus and settings back both; only how they are drawn changes.
+//! The menu style option: the Bedrock look, the Java look or the Vantage look for the title, pause and Options
+//! screens. The same menus and settings back all of them; only how they are drawn changes.
 
 use super::{SettingId, SettingsOptions, definitions::SettingChoice};
 
@@ -7,15 +7,17 @@ use super::{SettingId, SettingsOptions, definitions::SettingChoice};
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum MenuStyle {
     /// Bedrock's Ore UI look.
-    #[default]
     Bedrock,
     /// The Java Edition look, built from the player's own Java Edition files.
     Java,
+    /// Vantage's own title screen over the Java screens: the look and layout of the mod menu.
+    #[default]
+    Vantage,
 }
 
 impl MenuStyle {
     /// Every style in the order the option shows them; each index is the saved value.
-    pub const ALL: [Self; 2] = [Self::Bedrock, Self::Java];
+    pub const ALL: [Self; 3] = [Self::Bedrock, Self::Java, Self::Vantage];
 
     /// The saved value of this style.
     #[must_use]
@@ -23,15 +25,24 @@ impl MenuStyle {
         match self {
             Self::Bedrock => 0,
             Self::Java => 1,
+            Self::Vantage => 2,
         }
     }
 
-    /// The other style, for the toggle buttons.
+    /// Whether the screens behind the title are the Java ones: the Java style and the Vantage style, which
+    /// restyles only the title, share them.
+    #[must_use]
+    pub const fn java_screens(self) -> bool {
+        matches!(self, Self::Java | Self::Vantage)
+    }
+
+    /// The next style in turn, for the toggle buttons: Bedrock, Java, Vantage and round again.
     #[must_use]
     pub const fn other(self) -> Self {
         match self {
             Self::Bedrock => Self::Java,
-            Self::Java => Self::Bedrock,
+            Self::Java => Self::Vantage,
+            Self::Vantage => Self::Bedrock,
         }
     }
 
@@ -41,6 +52,7 @@ impl MenuStyle {
         match self {
             Self::Bedrock => "Bedrock",
             Self::Java => "Java",
+            Self::Vantage => "Vantage",
         }
     }
 }
@@ -55,10 +67,14 @@ pub const CHOICES: &[SettingChoice] = &[
         name: "menu_style_java",
         label: MenuStyle::Java.label(),
     },
+    SettingChoice {
+        name: "menu_style_vantage",
+        label: MenuStyle::Vantage.label(),
+    },
 ];
 
 /// The saved value of the default style.
-pub const DEFAULT: i32 = MenuStyle::Bedrock.value();
+pub const DEFAULT: i32 = MenuStyle::Vantage.value();
 
 /// The Java menus' GUI scale choices as Java offers them: Auto, then a fixed number of physical
 /// pixels per Java pixel. A fixed number stays the same windowed and fullscreen and only drops when
@@ -144,20 +160,20 @@ mod tests {
             assert_eq!(MenuStyle::ALL[style.value() as usize], style);
             assert_eq!(CHOICES[style.value() as usize].label, style.label());
             assert_ne!(style.other(), style);
-            assert_eq!(style.other().other(), style);
+            assert_eq!(style.other().other().other(), style, "the styles take turns in a ring of three");
         }
     }
 
     #[test]
-    fn menus_start_in_the_bedrock_style_and_the_choice_survives_a_save() {
+    fn menus_start_in_the_vantage_style_and_the_choice_survives_a_save() {
         let mut options = SettingsOptions::default();
-        assert_eq!(options.menu_style(), MenuStyle::Bedrock);
+        assert_eq!(options.menu_style(), MenuStyle::Vantage);
         let (index, value) = options.menu_style_switch();
         assert_eq!(usize::from(index), SettingId::MenuStyle.index());
         assert!(options.set(usize::from(index), value));
         let restored = SettingsOptions::decode(&serde_json::to_vec(&options).unwrap()).unwrap();
-        assert_eq!(restored.menu_style(), MenuStyle::Java);
-        assert_eq!(restored.menu_style_switch().1, MenuStyle::Bedrock.value());
+        assert_eq!(restored.menu_style(), MenuStyle::Bedrock);
+        assert_eq!(restored.menu_style_switch().1, MenuStyle::Java.value());
     }
 
     #[test]
@@ -179,6 +195,6 @@ mod tests {
     fn a_value_past_the_last_style_is_kept_within_the_choices() {
         let mut options = SettingsOptions::default();
         options.set(SettingId::MenuStyle.index(), 7);
-        assert_eq!(options.menu_style(), MenuStyle::Java);
+        assert_eq!(options.menu_style(), MenuStyle::Vantage, "the last style");
     }
 }

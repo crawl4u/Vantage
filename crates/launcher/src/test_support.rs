@@ -93,3 +93,10 @@ pub fn saved_accounts_view() -> crate::menu::MenuView {
     ];
     view
 }
+
+/// Puts `view` on the Bedrock menu style. A new install starts on the Vantage style, so the tests of the Bedrock screens
+/// choose theirs.
+pub fn use_bedrock_style(view: &mut crate::menu::MenuView) {
+    use crate::menu::settings_options::{SettingId, menu_style::MenuStyle};
+    std::sync::Arc::make_mut(&mut view.settings_options).set(SettingId::MenuStyle.index(), MenuStyle::Bedrock.value());
+}

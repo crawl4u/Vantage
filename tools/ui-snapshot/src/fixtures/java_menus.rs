@@ -11,6 +11,12 @@ use launcher::menu::{
 /// The Java-style title screen at the usual and the smallest window sizes.
 pub(super) const STATES: &[State] = &[
     State {
+        name: "vantage-home",
+        size: SIZE,
+        gui_scale: GUI_SCALE,
+        fixture: vantage_home,
+    },
+    State {
         name: "java-home-scale-2",
         size: SIZE,
         gui_scale: GUI_SCALE,
@@ -568,5 +574,22 @@ fn java_home_at(scale: Option<i32>) -> Fixture {
     if let Some(scale) = scale {
         assert!(options.set(SettingId::JavaGuiScale.index(), scale));
     }
+    Fixture::Menu(Box::new(view))
+}
+
+/// The Vantage title with some worlds and servers to play again.
+fn vantage_home() -> Fixture {
+    let mut view = MenuView::new(true, "Player".into());
+    view.screen = MenuScreen::Home;
+    view.auth_state = AuthState::Authenticated;
+    view.display_name = "crawl4u".into();
+    let options = Arc::make_mut(&mut view.settings_options);
+    // It is the default style, so setting it changes nothing and only says what the fixture wants.
+    options.set(SettingId::MenuStyle.index(), MenuStyle::Vantage.value());
+    view.local_worlds.replace(vec![
+        launcher::menu::LocalWorldCard { name: "Survival".into(), game_mode: "Survival".into(), world_type: "Default".into(), server: "Dragonfly".into(), date: "Nov 26".into(), size: "12 MB".into(), thumbnail: None },
+        launcher::menu::LocalWorldCard { name: "Creative Build".into(), game_mode: "Creative".into(), world_type: "Flat".into(), server: "Dragonfly".into(), date: "Nov 24".into(), size: "4 MB".into(), thumbnail: None },
+    ]);
+    view.servers.replace(vec![launcher::menu::SavedServer { name: "Minecraft Server".into(), address: "play.example.net".into(), favorite: false, last_joined_unix: 10 }]);
     Fixture::Menu(Box::new(view))
 }

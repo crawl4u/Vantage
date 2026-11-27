@@ -93,6 +93,9 @@ pub(super) struct Canvas<'a> {
     pub(super) bundle: Bundle,
     pub(super) appearance: Appearance,
     pub(super) settings_scrollbars: bool,
+    /// A named face that replaces the semantic style's own for the text drawn while it is set (the Vantage screens set the
+    /// mod menu's display face).
+    pub(super) face_name: Option<&'static str>,
     /// Sprites to draw the next scroll view's bar with, in place of the built-in one.
     pub(super) sprite_scrollbar: Option<SpriteScrollbar>,
     pub(super) capture_focus: bool,
@@ -163,6 +166,7 @@ impl<'a> Canvas<'a> {
             sprite_scrollbar: None,
             capture_focus: false,
             clip: None,
+            face_name: None,
         }
     }
 
@@ -503,7 +507,7 @@ impl<'a> Canvas<'a> {
         'a: 't,
     {
         let font = self.font.font_named_at_size(
-            style.face.name(),
+            self.face_name.unwrap_or_else(|| style.face.name()),
             self.r(style.size) * self.metrics.dpi_scale.get(),
         );
         let mut request = self.metrics.request(value, width_64, font);

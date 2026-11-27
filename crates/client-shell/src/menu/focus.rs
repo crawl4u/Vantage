@@ -2,7 +2,7 @@
 //! through, and moving or activating the focused one.
 
 use launcher::menu::JavaSettingsView;
-use launcher::menu::settings_options::{SETTINGS_OPTIONS, SettingKind, menu_style::MenuStyle};
+use launcher::menu::settings_options::{SETTINGS_OPTIONS, SettingKind};
 use launcher::menu::view::{SettingsFocusAxis, SettingsFocusLandmark, SettingsFocusTarget};
 use {
     super::*,
@@ -299,7 +299,7 @@ impl MenuRuntime {
     fn java_option_page_open(&self) -> bool {
         self.screen == MenuScreen::Settings
             && self.dialog.is_none()
-            && self.settings_options.menu_style() == MenuStyle::Java
+            && self.settings_options.menu_style().java_screens()
             && matches!(
                 self.settings.java_view,
                 JavaSettingsView::Page | JavaSettingsView::Direct

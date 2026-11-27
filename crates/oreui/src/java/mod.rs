@@ -29,7 +29,7 @@ mod storage;
 pub(super) mod world_form;
 pub(super) mod worlds;
 
-use launcher::menu::{MenuView, settings_options::menu_style::MenuStyle};
+use launcher::menu::MenuView;
 
 use super::paint::Canvas;
 
@@ -61,7 +61,7 @@ pub(crate) fn installed(canvas: &Canvas<'_>) -> bool {
 
 /// Whether the Java style is chosen and its sprites are installed, so Java screens draw.
 pub(super) fn selected(view: &MenuView, canvas: &Canvas<'_>) -> bool {
-    view.settings_options.menu_style() == MenuStyle::Java
+    view.settings_options.menu_style().java_screens()
         && canvas.has_sprite(&super::images::java::key(BUTTON))
 }
 

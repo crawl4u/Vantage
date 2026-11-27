@@ -181,6 +181,7 @@ fn marketplace_library(status: Option<Status>, message: String) -> Fixture {
                     requested: Some(true),
                     requested_allowed: true,
                     sensitive: false,
+                    warning: None,
                 }],
                 metadata: ModMetadata {
                     name: Some("Daylight Lock".into()),
@@ -242,6 +243,7 @@ fn view(metadata: bool) -> Fixture {
             requested: Some(true),
             requested_allowed: true,
             sensitive: false,
+            warning: None,
         }],
         metadata: if metadata {
             declared
@@ -411,6 +413,7 @@ fn permissions(customizing: bool, show_all: bool, consent: bool, declared: bool)
         requested: declared.then_some(requested),
         requested_allowed: requested && !consent,
         sensitive,
+        warning: None,
     })
     .collect();
     if customizing {

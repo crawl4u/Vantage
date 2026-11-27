@@ -43,6 +43,7 @@ mod play_servers;
 mod profile;
 mod progress;
 mod radio;
+mod rounded;
 mod realm_membership;
 #[cfg(test)]
 mod review_tests;
@@ -58,6 +59,7 @@ mod style_toggle;
 pub mod test_support;
 mod transitions;
 mod updates;
+mod vantage_home;
 mod widgets;
 mod world_settings;
 

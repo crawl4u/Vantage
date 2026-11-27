@@ -52,9 +52,7 @@ impl UiPresentationRuntime {
         if let Some(view) = &view {
             // The style outlives the menu, so the loading screens after it match.
             let options = &view.settings_options;
-            self.java_loading = (options.menu_style()
-                == launcher::menu::settings_options::menu_style::MenuStyle::Java)
-                .then(|| options.java_gui_scale());
+            self.java_loading = options.menu_style().java_screens().then(|| options.java_gui_scale());
         }
         self.menu_view = view.map(Arc::new);
     }

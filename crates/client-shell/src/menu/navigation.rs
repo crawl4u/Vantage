@@ -8,7 +8,7 @@ pub(super) use focus::NavigationFocus;
 use {
     super::MenuRuntime,
     launcher::menu::{
-        JavaSettingsView, MenuAction, MenuScreen, settings_options::menu_style::MenuStyle,
+        JavaSettingsView, MenuAction, MenuScreen,
         worlds_tab::LocalWorldAction,
     },
 };
@@ -315,7 +315,7 @@ impl MenuRuntime {
         // Back on a Java option page, or on the Bedrock Settings opened from one, returns to the
         // list of pages.
         if self.screen == MenuScreen::Settings
-            && self.settings_options.menu_style() == MenuStyle::Java
+            && self.settings_options.menu_style().java_screens()
             && matches!(
                 self.settings.java_view,
                 JavaSettingsView::Page | JavaSettingsView::Bedrock

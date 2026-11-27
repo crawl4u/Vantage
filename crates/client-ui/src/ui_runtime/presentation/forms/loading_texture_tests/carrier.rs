@@ -221,14 +221,16 @@ fn dimension_frame_draws_brand_and_backdrop_without_source_files() {
     let title = title_bounds(&presentation);
     let width = title.max().x() - title.min().x();
     let height = title.max().y() - title.min().y();
-    let logo = pixels.get_pixel(
-        (title.min().x() + width * 0.1) as u32,
-        (title.min().y() + height * 0.4) as u32,
-    );
-    assert!(
-        logo[0] > 100 && logo[0] > logo[1] && logo[0] > logo[2],
-        "{logo:?}"
-    );
+    // The brand is the blue and violet Vantage lockup: somewhere over its bounds a pixel is blue-led and bright.
+    let (x0, x1) = (title.min().x() as u32, title.max().x() as u32);
+    let (y0, y1) = (title.min().y() as u32, title.max().y() as u32);
+    let found = (y0..y1).step_by(2).any(|y| {
+        (x0..x1).step_by(2).any(|x| {
+            let pixel = pixels.get_pixel(x, y);
+            pixel[2] > 150 && pixel[2] > pixel[0]
+        })
+    });
+    assert!(found, "the lockup is drawn over the title's bounds");
     let original = image::load_from_memory(launcher::branding::TITLE).unwrap();
     let aspect = original.width() as f32 / original.height() as f32;
     assert!((width / height - aspect).abs() < 0.02);

@@ -49,6 +49,20 @@ The textures come from the player's own Java Edition install at runtime; none ar
 - Run the locator test against a real install with `VANTAGE_JAVA_DIR` set to a Java Edition
   folder (the test skips itself without it).
 
+## The Vantage style
+
+A third `menu_style`, the default for a new install. Its title screen (`crates/oreui/src/vantage_home.rs`) is
+drawn in the mod menu's look: rounded see-through buttons in a purple-edged glass, Poppins (the mod menu's
+face, `mod_panel_display`) for every label, the Vantage mark over its name above the column, a Quickplay panel of
+recent worlds and servers on the left, the character and account on the right. Every other screen is the Java
+one (`MenuStyle::java_screens`), so the style button cycles Bedrock, Java and Vantage. Rounded shapes come from
+`crates/oreui/src/rounded.rs`. The logo is `assets/branding/title.png`, made from the lockup in the logo pack
+(mark over name). Check the screen offline with `cargo run -p ui-snapshot -- --state vantage-home --out home.png`.
+
+Not built yet: a blurred panorama behind the title (the panorama shader and its uniform are shared with the
+launcher and crash windows), and the big Mods button opening the mod menu itself over the title (the menu
+panel is closed while a launcher screen is up); until then it opens the list of mod files like the small button.
+
 ## Requirements (from the owner)
 
 1. The menus use Java Edition's own bitmap font, drawn as the game draws it (8-pixel glyphs,

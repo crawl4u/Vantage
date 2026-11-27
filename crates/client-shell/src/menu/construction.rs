@@ -22,7 +22,14 @@ impl MenuRuntime {
         let user = launcher::test_support::scratch("menu");
         layout.user_config_root = user.user_config_root;
         layout.user_data_root = user.user_data_root;
-        Self::new_with_layout(visible, Some(gui_scale), display_name, layout, player_skin)
+        let mut menu = Self::new_with_layout(visible, Some(gui_scale), display_name, layout, player_skin);
+        // A new install starts on the Vantage style; the tests of the other screens start from the Bedrock ones and say
+        // so when they want another.
+        std::sync::Arc::make_mut(&mut menu.settings_options).set(
+            launcher::menu::settings_options::SettingId::MenuStyle.index(),
+            launcher::menu::settings_options::menu_style::MenuStyle::Bedrock.value(),
+        );
+        menu
     }
 
     /// Loads saved launcher state without probing the host for Minecraft installations.
