@@ -76,15 +76,18 @@ fn panorama_fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let radius = panorama.effect.x;
     var color = sample_dir(ray_at(ndc));
     if radius > 0.0 {
-        // A golden-angle spiral of taps: a disc blur that does not band.
+        // A spiral of taps turned a different amount at every pixel, weighted toward the middle: the copies of a plain
+        // spiral blend into a fine, even grain, which reads as a smooth blur.
+        let noise = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))));
         var sum = color;
         var weight = 1.0;
-        for (var i = 1; i < 32; i = i + 1) {
-            let t = f32(i) / 32.0;
-            let angle = f32(i) * 2.39996323;
+        for (var i = 1; i < 64; i = i + 1) {
+            let t = f32(i) / 64.0;
+            let angle = f32(i) * 2.39996323 + noise * 6.2831853;
+            let tap = exp(-2.2 * t);
             let offset = vec2<f32>(cos(angle), sin(angle)) * sqrt(t) * radius;
-            sum = sum + sample_dir(ray_at(ndc + vec2<f32>(offset.x / panorama.view.w, offset.y)));
-            weight = weight + 1.0;
+            sum = sum + tap * sample_dir(ray_at(ndc + vec2<f32>(offset.x / panorama.view.w, offset.y)));
+            weight = weight + tap;
         }
         color = sum / weight;
     }

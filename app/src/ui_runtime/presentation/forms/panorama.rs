@@ -9,7 +9,7 @@ use render_model::panorama::{launcher_faces, launcher_view, overlay_tint};
 use render_scene::PanoramaScene;
 use std::{sync::Arc, time::Instant};
 /// How far the Vantage title blurs the panorama (clip-space units) and how dark it dims it.
-const TITLE_BLUR: f32 = 0.045;
+const TITLE_BLUR: f32 = 0.05;
 const TITLE_DIM: f32 = 0.22;
 
 /// Uploads each carrier once and keeps its GPU faces ready for returning to the menu.
