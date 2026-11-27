@@ -63,6 +63,28 @@ pub(crate) fn fill(canvas: &mut Canvas<'_>, b: Bounds, radius: f32, fill: [u8; 4
     place(canvas, &tess::filled(rect(b), Radii::all(radius), Fill::Solid(color(fill))))
 }
 
+/// Fills the rounded rectangle `b` with a colour that fades from `top` to `bottom`.
+pub(crate) fn fill_fade(canvas: &mut Canvas<'_>, b: Bounds, radius: f32, top: [u8; 4], bottom: [u8; 4]) -> Result<(), PaintError> {
+    if b[2] <= b[0] || b[3] <= b[1] {
+        return Ok(());
+    }
+    place(canvas, &tess::filled(rect(b), Radii::all(radius), Fill::Gradient { from: color(top), to: color(bottom), angle: 0.0 }))
+}
+
+/// Draws the outline of `b` whose opacity fades from `top` to `bottom` (0..=255, scaled onto `edge`'s alpha).
+pub(crate) fn ring_fade(canvas: &mut Canvas<'_>, b: Bounds, radius: f32, width: f32, edge: [u8; 4], top: f32, bottom: f32) -> Result<(), PaintError> {
+    if edge[3] == 0 || b[2] <= b[0] || b[3] <= b[1] {
+        return Ok(());
+    }
+    let mut mesh = tess::bordered(rect(b), Radii::all(radius), Border { width, color: color(edge) });
+    let span = (b[3] - b[1]).max(1e-3);
+    for v in &mut mesh.vertices {
+        let t = ((v.pos[1] - b[1]) / span).clamp(0.0, 1.0);
+        v.color[3] = (f32::from(v.color[3]) * (top + (bottom - top) * t)).round().clamp(0.0, 255.0) as u8;
+    }
+    place(canvas, &mesh)
+}
+
 /// Draws the outline of the rounded rectangle `b`, `width` thick, along its edge.
 pub(crate) fn ring(canvas: &mut Canvas<'_>, b: Bounds, radius: f32, width: f32, edge: [u8; 4]) -> Result<(), PaintError> {
     if edge[3] == 0 || b[2] <= b[0] || b[3] <= b[1] {

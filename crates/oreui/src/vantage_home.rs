@@ -35,12 +35,40 @@ const SQUARE: f32 = 34.0;
 const EDGE_GAP: f32 = 18.0;
 
 /// The colours of the screen: the mod menu's dark glass and purple.
-const GLASS: [u8; 4] = [14, 16, 24, 178];
-const GLASS_HOT: [u8; 4] = [40, 36, 66, 214];
-const EDGE: [u8; 4] = [255, 255, 255, 44];
-const ACCENT: [u8; 4] = [139, 92, 246, 255];
+const GLASS_TOP: [u8; 4] = [22, 24, 34, 176];
+const GLASS_BOTTOM: [u8; 4] = [14, 15, 22, 70];
+/// Under the pointer the glass lifts toward white, as the mod menu's controls do.
+const LIFT_TOP: [u8; 4] = [255, 255, 255, 58];
+const LIFT_BOTTOM: [u8; 4] = [255, 255, 255, 20];
+const EDGE: [u8; 4] = [255, 255, 255, 150];
+/// The outline's opacity at the top and the bottom of a control.
+const EDGE_FADE: [f32; 2] = [1.0, 0.3];
+const EDGE_WIDTH: f32 = 1.7;
 const MUTED: [u8; 4] = [178, 182, 205, 255];
 const DANGER: [u8; 4] = [239, 82, 82, 255];
+
+/// The mark's place in the stacked title artwork (840 by 402 texels): the part above the name, and its shape.
+const MARK_CROP: [f32; 4] = [264.0 / 840.0, 6.0 / 402.0, 576.0 / 840.0, 242.0 / 402.0];
+const MARK_RATIO: f32 = (MARK_CROP[2] - MARK_CROP[0]) * 840.0 / ((MARK_CROP[3] - MARK_CROP[1]) * 402.0);
+
+/// Just the mark of the stacked title artwork.
+fn mark_of(icon: IconRef) -> IconRef {
+    let (w, h) = (f32::from(icon.uv[2] - icon.uv[0]), f32::from(icon.uv[3] - icon.uv[1]));
+    let at = |origin: u16, size: f32, f: f32| origin + (size * f).round() as u16;
+    IconRef {
+        uv: [at(icon.uv[0], w, MARK_CROP[0]), at(icon.uv[1], h, MARK_CROP[1]), at(icon.uv[0], w, MARK_CROP[2]), at(icon.uv[1], h, MARK_CROP[3])],
+        ..icon
+    }
+}
+
+/// The logo over a soft, clean shadow: copies of it in black, a little lower and fainter each time.
+fn logo(canvas: &mut Canvas<'_>, icon: IconRef, b: Bounds, scale: f32) -> Result<(), PaintError> {
+    for (drop, alpha) in [(7.0, 26u8), (4.5, 34), (2.5, 44)] {
+        let d = drop * scale;
+        canvas.icon_ref_tinted(icon, [b[0], b[1] + d, b[2], b[3] + d], [0, 0, 0, alpha])?;
+    }
+    canvas.icon_ref(icon, b)
+}
 
 /// Whether the Vantage title is the one chosen.
 pub(super) fn selected(view: &MenuView) -> bool {
@@ -95,8 +123,8 @@ impl Layout {
         let edge = EDGE_GAP * s;
         let step = sq + 6.0 * s;
         let corner = [0.0, 1.0, 2.0, 3.0].map(|k| rect(width - edge - sq - (3.0 - k) * step, edge, sq, sq));
-        let brand_h = 40.0 * s;
-        let brand_w = brand_h * ratio.min(2.0);
+        let brand_h = 20.0 * s;
+        let brand_w = brand_h * MARK_RATIO;
         Self {
             scale: s,
             logo: rect(centre - logo_w / 2.0, top + (LOGO_HEIGHT * s - logo_h) / 2.0, logo_w, logo_h),
@@ -109,7 +137,7 @@ impl Layout {
             corner,
             api: rect(centre - sq * 0.6, height - edge - sq * 1.2, sq * 1.2, sq * 1.2),
             brand: rect(edge, height - edge - brand_h, brand_w, brand_h),
-            version: [edge + brand_w + 10.0 * s, height - edge - 22.0 * s],
+            version: [edge + brand_w + 7.0 * s, height - edge - brand_h + (brand_h - 12.5 * 1.25 * s) / 2.0],
             notice_y: height - edge - 14.0 * s,
             sides,
         }
@@ -122,12 +150,17 @@ fn text(canvas: &Canvas<'_>, px: f32, scale: f32) -> Type {
     Type { size, line: size * 1.25, ..BODY }
 }
 
-/// The glass and edge of a control, lit under the pointer or with the keyboard focus.
+/// The glass and outline of a control: dark glass fading toward transparent with a thick outline fading the same way,
+/// lifted toward white under the pointer or with the keyboard focus.
 fn plate(canvas: &mut Canvas<'_>, b: Bounds, scale: f32, lit: bool, tint: Option<[u8; 4]>) -> Result<(), PaintError> {
     let radius = RADIUS * scale;
-    rounded::fill(canvas, b, radius, if lit { GLASS_HOT } else { GLASS })?;
-    let edge = if lit { tint.unwrap_or(ACCENT) } else { EDGE };
-    rounded::ring(canvas, b, radius, if lit { 1.4 * scale } else { 1.0 * scale }, edge)
+    rounded::fill_fade(canvas, b, radius, GLASS_TOP, GLASS_BOTTOM)?;
+    if lit {
+        rounded::fill_fade(canvas, b, radius, LIFT_TOP, LIFT_BOTTOM)?;
+    }
+    let edge = tint.map_or(EDGE, |tint| [tint[0], tint[1], tint[2], if lit { 255 } else { 190 }]);
+    let fade = if lit { [1.0, 0.8] } else { EDGE_FADE };
+    rounded::ring_fade(canvas, b, radius, EDGE_WIDTH * scale, edge, fade[0], fade[1])
 }
 
 /// The square `size` pixels wide centred in `b`.
@@ -136,19 +169,19 @@ fn centred(b: Bounds, size: f32) -> Bounds {
     [cx - size / 2.0, cy - size / 2.0, cx + size / 2.0, cy + size / 2.0]
 }
 
-/// A button with an icon at its left and the label in the middle. With no action it is dimmed.
+/// A button with its icon and label side by side, together centred. With no action it is dimmed.
 fn button(canvas: &mut Canvas<'_>, view: &MenuView, b: Bounds, art: Art, label: &str, action: Option<MenuAction>, scale: f32) -> Result<(), PaintError> {
     let state = canvas.interaction(view, action);
     let lit = action.is_some() && (state.hovered || state.focused);
     plate(canvas, b, scale, lit, None)?;
-    let tint = if action.is_none() { MUTED } else if lit { ACCENT } else { TEXT };
-    let size = (b[3] - b[1]) * 0.46;
-    let slot = [b[0] + 14.0 * scale, b[1], b[0] + 14.0 * scale + size, b[3]];
-    rounded::icon(canvas, art, centred(slot, size), tint)?;
-    let style = text(canvas, 15.0, scale);
-    // The label is centred in the room right of the icon, so a narrow button never runs it over the icon.
-    let room = [slot[2] + 4.0 * scale, b[1], b[2] - 6.0 * scale, b[3]];
-    canvas.text_centred(label, room, style, if action.is_some() { TEXT } else { MUTED }, true)?;
+    let colour = if action.is_some() { TEXT } else { MUTED };
+    let size = (b[3] - b[1]) * 0.44;
+    let gap = 9.0 * scale;
+    let style = text(canvas, 14.5, scale);
+    let width = canvas.measure(label, style)?.min((b[2] - b[0]) - size - gap - 16.0 * scale);
+    let left = (b[0] + b[2] - (size + gap + width)) / 2.0;
+    rounded::icon(canvas, art, centred([left, b[1], left + size, b[3]], size), colour)?;
+    canvas.text_centred(label, [left + size + gap, b[1], left + size + gap + width + 1.0, b[3]], style, colour, false)?;
     if let Some(action) = action {
         canvas.hit(action, b)?;
     }
@@ -160,7 +193,7 @@ fn square(canvas: &mut Canvas<'_>, view: &MenuView, b: Bounds, art: Art, action:
     let state = canvas.interaction(view, Some(action));
     let lit = state.hovered || state.focused;
     plate(canvas, b, scale, lit, danger.then_some(DANGER))?;
-    let tint = if danger { DANGER } else if lit { ACCENT } else { TEXT };
+    let tint = if danger { DANGER } else { TEXT };
     rounded::icon(canvas, art, centred(b, (b[2] - b[0]) * 0.52), tint)?;
     canvas.hit(action, b)?;
     Ok(state.hovered)
@@ -175,26 +208,36 @@ fn tooltip(canvas: &mut Canvas<'_>, b: Bounds, label: &str, scale: f32, above: b
     let y = if above { b[1] - h - 6.0 * scale } else { b[3] + 6.0 * scale };
     let tip = [x, y, x + w, y + h];
     rounded::fill(canvas, tip, 6.0 * scale, [10, 11, 18, 235])?;
-    rounded::ring(canvas, tip, 6.0 * scale, 1.0 * scale, EDGE)?;
-    canvas.text_centred(label, tip, style, TEXT, true)
+    rounded::ring_fade(canvas, tip, 6.0 * scale, EDGE_WIDTH * scale, EDGE, 1.0, 0.4)?;
+    canvas.text_centred(label, tip, style, TEXT, false)
 }
 
 /// One Quickplay row: its name, the line under it, what starts it and the icon of its kind.
 type Recent = (String, String, MenuAction, Art);
 
-/// What the Quickplay panel lists: the worlds first and then the servers played last.
+/// What Quickplay lists: worlds and servers taken in turn, so the last worlds played and the last servers joined
+/// both show.
 fn recent(view: &MenuView) -> Vec<Recent> {
-    let mut rows: Vec<Recent> = view
+    let worlds = view
         .local_worlds
         .iter()
         .enumerate()
-        .take(3)
-        .map(|(index, world)| (world.name.clone(), format!("{} · {}", world.game_mode, world.date), MenuAction::PlayLocalWorld(index), Art::Cube))
-        .collect();
+        .map(|(index, world)| (world.name.clone(), format!("Singleplayer · {}", world.game_mode), MenuAction::PlayLocalWorld(index), Art::Cube));
     let mut servers: Vec<(usize, &launcher::menu::SavedServer)> = view.servers.iter().enumerate().collect();
     servers.sort_by_key(|(_, server)| std::cmp::Reverse(server.last_joined_unix));
-    rows.extend(servers.into_iter().map(|(index, server)| (server.name.clone(), server.address.clone(), MenuAction::PlaySaved(index), Art::Globe)));
-    rows.truncate(3);
+    let servers = servers.into_iter().map(|(index, server)| (server.name.clone(), server.address.clone(), MenuAction::PlaySaved(index), Art::Globe));
+    let (mut worlds, mut servers) = (worlds, servers);
+    let mut rows = Vec::new();
+    while rows.len() < 3 {
+        let before = rows.len();
+        rows.extend(worlds.next());
+        if rows.len() < 3 {
+            rows.extend(servers.next());
+        }
+        if rows.len() == before {
+            break;
+        }
+    }
     rows
 }
 
@@ -214,22 +257,21 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     let screen = canvas.begin_focus_region(focus::SCREEN, [0.0, 0.0, size[0], size[1]], None, true)?;
     canvas.focus_delegate(Some(MenuAction::Navigate(MenuScreen::Play)), None);
     match canvas.title_artwork {
-        Some(icon) => canvas.icon_ref(icon, layout.logo)?,
+        Some(icon) => logo(canvas, icon, layout.logo, s)?,
         None => {
             let style = text(canvas, 44.0, s);
-            canvas.text_centred(launcher::PRODUCT_NAME, layout.logo, style, TEXT, true)?;
+            canvas.text_centred(launcher::PRODUCT_NAME, layout.logo, style, TEXT, false)?;
         }
     }
     let go = |screen: MenuScreen| Some(MenuAction::Navigate(screen));
-    let mods = MenuAction::OpenSettingsSection(SettingSection::Mods.definition().index);
+    let api = MenuAction::OpenSettingsSection(SettingSection::Mods.definition().index);
     for (b, art, label, action) in [
         (layout.big[0], Art::User, "Singleplayer", go(MenuScreen::Play)),
         (layout.big[1], Art::Globe, "Multiplayer", go(MenuScreen::Servers)),
         (layout.big[2], Art::Diamond, "Realms", go(MenuScreen::Social)),
         (layout.small[0], Art::Settings, "Settings", go(MenuScreen::Settings)),
-        // The mod menu itself: it opens over the title once the game hands the screen to it; until then it opens the
-        // list of mod files, which the cube at the bottom also does.
-        (layout.small[1], Art::DefaultMod, "Mods", Some(mods)),
+        // The mod menu itself; the cube at the bottom is the list of mod files.
+        (layout.small[1], Art::DefaultMod, "Mods", Some(MenuAction::OpenModMenu)),
     ] {
         button(canvas, view, b, art, label, action, s)?;
     }
@@ -240,11 +282,15 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     }
     // The brand at the bottom left, and the notice at the bottom right.
     if let Some(icon) = canvas.title_artwork {
-        canvas.icon_ref(icon, layout.brand)?;
+        canvas.icon_ref(mark_of(icon), layout.brand)?;
     }
-    let version = format!("{} {}", launcher::PRODUCT_NAME, launcher::PRODUCT_VERSION);
-    let style = text(canvas, 12.0, s);
-    canvas.text_line(&version, layout.version, size[0] * 0.3, style, MUTED)?;
+    let name_style = text(canvas, 12.5, s);
+    let name = launcher::PRODUCT_NAME.to_uppercase();
+    let name_width = canvas.measure(&name, name_style)?;
+    canvas.text_line(&name, layout.version, name_width + 4.0, name_style, TEXT)?;
+    let version_style = text(canvas, 10.5, s);
+    let version_at = [layout.version[0] + name_width + 8.0 * s, layout.version[1] + 1.0 * s];
+    canvas.text_line(launcher::PRODUCT_VERSION, version_at, size[0] * 0.2, version_style, MUTED)?;
     let notice = "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.";
     let small = text(canvas, 10.0, s);
     let width = canvas.measure(notice, small)?;
@@ -269,7 +315,7 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
             tips.push((b, name, false));
         }
     }
-    if square(canvas, view, layout.api, Art::Cube, mods, s, false)? {
+    if square(canvas, view, layout.api, Art::Cube, api, s, false)? {
         tips.push((layout.api, "Mod API".to_owned(), true));
     }
     if layout.sides && view.feeds.account_menu_open {
@@ -282,47 +328,39 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     Ok(character)
 }
 
-/// The Quickplay panel: a heading button and the recent worlds and servers, one press from playing.
+/// Quickplay: a heading and the recent worlds and servers, each its own control apart from the Singleplayer button.
 fn quickplay(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Result<(), PaintError> {
     let s = layout.scale;
     let b = layout.quickplay;
-    rounded::fill(canvas, b, RADIUS * s, GLASS)?;
-    rounded::ring(canvas, b, RADIUS * s, 1.0 * s, EDGE)?;
-    let head = [b[0] + 6.0 * s, b[1] + 6.0 * s, b[2] - 6.0 * s, b[1] + 38.0 * s];
-    let play = MenuAction::Navigate(MenuScreen::Play);
-    let state = canvas.interaction(view, Some(play));
-    if state.hovered || state.focused {
-        rounded::fill(canvas, head, RADIUS * s * 0.8, GLASS_HOT)?;
-    }
+    let head = [b[0], b[1], b[2], b[1] + 36.0 * s];
+    plate(canvas, head, s, false, None)?;
     let style = text(canvas, 14.0, s);
-    rounded::icon(canvas, Art::Diamond, centred([head[0] + 6.0 * s, head[1], head[0] + 26.0 * s, head[3]], 16.0 * s), ACCENT)?;
-    canvas.text_line("Quickplay", [head[0] + 34.0 * s, head[1] + 8.0 * s], head[2] - head[0] - 60.0 * s, style, TEXT)?;
-    rounded::icon(canvas, Art::ChevronRight, centred([head[2] - 26.0 * s, head[1], head[2] - 6.0 * s, head[3]], 14.0 * s), MUTED)?;
-    canvas.hit(play, head)?;
+    let width = canvas.measure("Quickplay", style)?;
+    let (icon, gap) = (16.0 * s, 9.0 * s);
+    let left = (head[0] + head[2] - (icon + gap + width)) / 2.0;
+    rounded::icon(canvas, Art::ArrowIn, centred([left, head[1], left + icon, head[3]], icon), TEXT)?;
+    canvas.text_centred("Quickplay", [left + icon + gap, head[1], left + icon + gap + width + 1.0, head[3]], style, TEXT, false)?;
+    rounded::icon(canvas, Art::Down, centred([head[2] - 28.0 * s, head[1], head[2] - 10.0 * s, head[3]], 11.0 * s), MUTED)?;
     let rows = recent(view);
     if rows.is_empty() {
-        let row = [b[0] + 6.0 * s, b[1] + 44.0 * s, b[2] - 6.0 * s, b[1] + (44.0 + ROW - 6.0) * s];
-        return button(canvas, view, row, Art::Cube, "Create a world", Some(play), s * 0.9);
+        let row = [b[0], b[1] + 44.0 * s, b[2], b[1] + (44.0 + ROW - 6.0) * s];
+        return button(canvas, view, row, Art::Cube, "Create a world", Some(MenuAction::Navigate(MenuScreen::Play)), s * 0.9);
     }
     for (n, (name, line, action, art)) in rows.into_iter().enumerate() {
         let y = b[1] + (44.0 + n as f32 * ROW) * s;
-        let row = [b[0] + 6.0 * s, y, b[2] - 6.0 * s, y + (ROW - 4.0) * s];
+        let row = [b[0], y, b[2], y + (ROW - 6.0) * s];
         let state = canvas.interaction(view, Some(action));
-        let lit = state.hovered || state.focused;
-        if lit {
-            rounded::fill(canvas, row, RADIUS * s * 0.8, GLASS_HOT)?;
-            rounded::ring(canvas, row, RADIUS * s * 0.8, 1.2 * s, ACCENT)?;
-        }
+        plate(canvas, row, s, state.hovered || state.focused, None)?;
         // The thumbnail: a rounded tile holding the kind of entry.
-        let tile = [row[0] + 6.0 * s, row[1] + 5.0 * s, row[0] + 6.0 * s + (ROW - 14.0) * s, row[3] - 5.0 * s];
-        rounded::fill(canvas, tile, 6.0 * s, [30, 28, 52, 230])?;
-        rounded::icon(canvas, art, centred(tile, 18.0 * s), if lit { ACCENT } else { TEXT })?;
+        let tile = [row[0] + 6.0 * s, row[1] + 6.0 * s, row[0] + 6.0 * s + (ROW - 18.0) * s, row[3] - 6.0 * s];
+        rounded::fill(canvas, tile, 5.0 * s, [255, 255, 255, 26])?;
+        rounded::icon(canvas, art, centred(tile, 17.0 * s), TEXT)?;
         let name_style = text(canvas, 13.0, s);
         let line_style = text(canvas, 10.5, s);
         let left = tile[2] + 10.0 * s;
         let room = row[2] - left - 26.0 * s;
         canvas.text_line(&name, [left, row[1] + 6.0 * s], room, name_style, TEXT)?;
-        canvas.text_line(&line, [left, row[1] + 23.0 * s], room, line_style, MUTED)?;
+        canvas.text_line(&line, [left, row[1] + 22.0 * s], room, line_style, MUTED)?;
         rounded::icon(canvas, Art::ChevronRight, centred([row[2] - 26.0 * s, row[1], row[2] - 8.0 * s, row[3]], 13.0 * s), MUTED)?;
         canvas.hit(action, row)?;
     }
@@ -354,7 +392,7 @@ fn account_menu(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout, size:
     let row_h = 38.0 * s;
     let panel = [anchor[0], anchor[3] + 6.0 * s, anchor[2], anchor[3] + 6.0 * s + rows as f32 * row_h + 10.0 * s];
     rounded::fill(canvas, panel, RADIUS * s, [12, 13, 22, 244])?;
-    rounded::ring(canvas, panel, RADIUS * s, 1.0 * s, EDGE)?;
+    rounded::ring_fade(canvas, panel, RADIUS * s, EDGE_WIDTH * s, EDGE, 1.0, 0.4)?;
     let style = text(canvas, 13.5, s);
     let mut entries: Vec<(String, Art, MenuAction, bool)> = view
         .feeds
@@ -373,10 +411,10 @@ fn account_menu(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout, size:
         let state = canvas.interaction(view, Some(action));
         let lit = state.hovered || state.focused;
         if lit {
-            rounded::fill(canvas, row, RADIUS * s * 0.8, GLASS_HOT)?;
+            rounded::fill_fade(canvas, row, RADIUS * s * 0.8, LIFT_TOP, LIFT_BOTTOM)?;
         }
         let slot = [row[0] + 8.0 * s, row[1], row[0] + 28.0 * s, row[3]];
-        rounded::icon(canvas, art, centred(slot, 16.0 * s), if active || lit { ACCENT } else { MUTED })?;
+        rounded::icon(canvas, art, centred(slot, 16.0 * s), if active || lit { TEXT } else { MUTED })?;
         canvas.text_line(&label, [row[0] + 36.0 * s, row[1] + 9.0 * s], row[2] - row[0] - 44.0 * s, style, TEXT)?;
         canvas.hit(action, row)?;
     }

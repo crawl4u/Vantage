@@ -6,6 +6,9 @@
 //! Everything except the host glue in `guest` is plain Rust, unit-tested on the host.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
+/// The id of the touch Menu button; a press of it opens the mod menu, from a touch screen or the title's Mods button.
+pub const MENU_TOUCH_ID: &str = "technic-menu";
+
 pub mod binds;
 pub mod combat;
 pub mod blockdata;

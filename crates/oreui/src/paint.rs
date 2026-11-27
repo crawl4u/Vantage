@@ -712,6 +712,12 @@ impl<'a> Canvas<'a> {
         self.icon_ref(cover(icon, b), b)
     }
 
+    /// Draws `icon` multiplied by `color` (its alpha included), as a soft shadow or a tint.
+    pub(super) fn icon_ref_tinted(&mut self, icon: IconRef, b: Bounds, color: Rgba) -> Result<(), PaintError> {
+        self.push(b, UiVisual::Sprite { texture_page: icon.page, uv: icon.uv, color })?;
+        Ok(())
+    }
+
     pub(super) fn icon_ref(&mut self, icon: IconRef, b: Bounds) -> Result<(), PaintError> {
         self.push(
             b,

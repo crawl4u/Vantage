@@ -47,6 +47,11 @@ impl MenuRuntime {
         self.feeds.account_error = None;
     }
 
+    /// Whether the title's Mods button was pressed since the last call.
+    pub fn take_mod_menu_request(&mut self) -> bool {
+        std::mem::take(&mut self.mod_menu_requested)
+    }
+
     /// Drops the account list down from the title's account button, or folds it back up.
     pub(super) fn toggle_account_menu(&mut self) {
         if self.feeds.account_menu_open {

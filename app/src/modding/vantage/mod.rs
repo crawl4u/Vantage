@@ -276,7 +276,14 @@ pub(super) fn update(
         press,
         said: &mut state.said,
         container,
-        touch_taps: touch.as_deref_mut().map(|touch| std::mem::take(&mut touch.taps)).unwrap_or_default(),
+        touch_taps: {
+            let mut taps = touch.as_deref_mut().map(|touch| std::mem::take(&mut touch.taps)).unwrap_or_default();
+            // The title's Mods button presses the same control as the touch Menu button.
+            if menu.as_deref_mut().is_some_and(client_shell::menu::MenuRuntime::take_mod_menu_request) {
+                taps.push(vantage::MENU_TOUCH_ID.to_owned());
+            }
+            taps
+        },
     };
     vantage::host::scope(&mut frame, || {
         if !state.started {

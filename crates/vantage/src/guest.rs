@@ -814,7 +814,7 @@ const ARMOR_DRAG_STEP: f64 = 0.03;
 const TOUCH_HITBOX: &str = "technic-hitbox";
 const TOUCH_ZOOM: &str = "technic-zoom";
 /// Opens (or closes) Vantage's menu like its menu key, for a touch screen with no keyboard, and without Mods Core.
-const TOUCH_MENU: &str = "technic-menu";
+const TOUCH_MENU: &str = crate::MENU_TOUCH_ID;
 /// The touch buttons' size and the gap between them.
 const TOUCH_W: f32 = 44.0;
 const TOUCH_H: f32 = 18.0;

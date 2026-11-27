@@ -106,6 +106,8 @@ pub struct MenuRuntime {
     pointer_down: bool,
     touch_available: bool,
     touch_editor_open: bool,
+    /// The title's Mods button was pressed; the Vantage mod takes the request and opens its menu.
+    mod_menu_requested: bool,
     server_tab: MenuServerTab,
     profile_tab: launcher::menu::ProfileTab,
     skin_gallery: bool,
@@ -622,6 +624,7 @@ impl MenuRuntime {
             }
             MenuAction::OpenAccounts => self.open_accounts(),
             MenuAction::ToggleAccountMenu => self.toggle_account_menu(),
+            MenuAction::OpenModMenu => self.mod_menu_requested = true,
             MenuAction::AddAccount => {
                 self.feeds.account_menu_open = false;
                 self.add_account();

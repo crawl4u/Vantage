@@ -113,6 +113,7 @@ impl MenuRuntime {
             pointer_down: false,
             touch_available: launcher::TOUCH_PRIMARY,
             touch_editor_open: false,
+            mod_menu_requested: false,
             server_tab: initial.server_tab,
             profile_tab: initial.profile_tab,
             skin_gallery: initial.skin_gallery,
