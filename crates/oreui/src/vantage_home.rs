@@ -116,7 +116,7 @@ impl Layout {
             account,
             // Wide and tall enough that a turning head and outstretched arms never touch the edge.
             character: rect(right + panel * 0.5 - 140.0 * s, (account[1] - 292.0 * s).max(0.0), 280.0 * s, 274.0 * s),
-            character_control: rect(right + panel * 0.5 - 140.0 * s, (account[1] - 278.0 * s).max(0.0), 280.0 * s, 400.0 * s),
+            character_control: rect(right + panel * 0.5 - 140.0 * s, (account[1] - 278.0 * s).max(0.0), 280.0 * s, 350.0 * s),
             side: [0.0, 1.0].map(|k| rect(right + k * (panel + GAP * s) / 2.0, first + (44.0 + GAP) * s, (panel - GAP * s) / 2.0, 36.0 * s)),
             corner,
             api: rect(centre - sq * 0.6, height - edge - sq * 1.2, sq * 1.2, sq * 1.2),

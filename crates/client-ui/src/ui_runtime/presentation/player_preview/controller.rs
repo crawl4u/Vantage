@@ -37,7 +37,7 @@ impl MenuPreviewConfig {
     /// The Vantage title: the dressing-room character, slowly turning.
     pub const SPINNING: Self = Self {
         spin_degrees_per_second: 24.0,
-        fade_bottom: 0.4,
+        fade_bottom: 0.3,
         ..Self::DRESSING_ROOM
     };
 
