@@ -301,6 +301,11 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
         if square(canvas, view, b, art, action, s, danger)? {
             tips.push((b, name, false));
         }
+        // A dot on the inbox square while something waits in it.
+        if art == Art::Bell && unread > 0 {
+            let dot = 8.0 * s;
+            rounded::fill(canvas, [b[2] - dot - 3.0 * s, b[1] + 3.0 * s, b[2] - 3.0 * s, b[1] + 3.0 * s + dot], dot / 2.0, DANGER)?;
+        }
     }
     if square(canvas, view, layout.api, Art::Cube, api, s, false)? {
         tips.push((layout.api, "Mod API".to_owned(), true));
@@ -362,6 +367,10 @@ fn account(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Result<
         _ => (view.display_name.clone(), MenuAction::ToggleAccountMenu),
     };
     button(canvas, view, layout.account, Art::User, &label, Some(action), s)?;
+    if action == MenuAction::ToggleAccountMenu {
+        let b = layout.account;
+        rounded::icon(canvas, Art::Down, centred([b[2] - 30.0 * s, b[1], b[2] - 10.0 * s, b[3]], 11.0 * s), MUTED)?;
+    }
     let go = |screen| Some(MenuAction::Navigate(screen));
     button(canvas, view, layout.side[0], Art::Chat, "Social", go(MenuScreen::Friends), s * 0.9)?;
     button(canvas, view, layout.side[1], Art::Paintbrush, "Skins", go(MenuScreen::DressingRoom), s * 0.9)?;
