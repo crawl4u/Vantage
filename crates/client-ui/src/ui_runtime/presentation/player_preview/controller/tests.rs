@@ -487,3 +487,30 @@ fn an_attached_cape_stays_inside_the_fitted_stage_when_the_character_turns() {
         }
     }
 }
+
+#[test]
+fn only_a_character_drawn_with_a_fade_fades_and_the_next_one_does_not() {
+    let mut presentation =
+        UiPresentationRuntime::new(ui_engine::test_support::fixture_font()).unwrap();
+    presentation.set_player_preview_skin(None, Default::default());
+    let metrics = TextMetrics::for_viewport([1280, 720], ui::DpiScale::new(1.0).unwrap(), Some(2));
+    let draw = |presentation: &mut UiPresentationRuntime, config| {
+        presentation.menu_preview.begin_frame(Some(MenuScreen::Home));
+        let mut nodes = Vec::new();
+        let mut next = 1;
+        presentation
+            .append_menu_player_preview(
+                &mut nodes,
+                &mut next,
+                metrics,
+                [900.0, 100.0, 1180.0, 500.0],
+                [900.0, 90.0, 1180.0, 364.0],
+                config,
+            )
+            .unwrap();
+    };
+    draw(&mut presentation, MenuPreviewConfig::SPINNING);
+    assert!(presentation.menu_preview_fade.is_some());
+    draw(&mut presentation, MenuPreviewConfig::DRESSING_ROOM);
+    assert!(presentation.menu_preview_fade.is_none(), "the next character is drawn whole");
+}

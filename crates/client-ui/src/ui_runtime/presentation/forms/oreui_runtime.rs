@@ -127,7 +127,10 @@ impl UiPresentationRuntime {
                 metrics,
                 preview.control,
                 preview.clip,
-                if view.settings_options.menu_style() == launcher::menu::settings_options::menu_style::MenuStyle::Vantage {
+                // Only the Vantage title turns and fades its character; the pause menu and the rest show it as ever.
+                if view.screen == MenuScreen::Home
+                    && view.settings_options.menu_style() == launcher::menu::settings_options::menu_style::MenuStyle::Vantage
+                {
                     MenuPreviewConfig::SPINNING
                 } else {
                     MenuPreviewConfig::DRESSING_ROOM

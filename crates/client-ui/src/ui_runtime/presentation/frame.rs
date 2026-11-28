@@ -60,6 +60,8 @@ impl UiPresentationRuntime {
             engine.texture_stamp()
         });
         self.hud_painted = [false; 2];
+        // Only the screen that draws a fading character says so, each frame.
+        self.menu_preview_fade = None;
         self.hud_elements.hide_all();
         self.hud_frame.mount_equipment = runtime.screen_state().mount_equipment;
         #[cfg(feature = "tracy")]
