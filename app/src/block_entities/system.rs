@@ -491,6 +491,7 @@ pub(crate) fn update_block_entity_scene(
             } else {
                 &mut deferred
             };
+            let mut rescanned = false;
             let Some(mut scan) = columns::frame_scan(
                 previous,
                 chunk,
@@ -498,6 +499,7 @@ pub(crate) fn update_block_entity_scene(
                 budget,
                 columns::ColumnScan::is_current,
                 |previous| {
+                    rescanned = true;
                     let mut portals = portals::column_cells(chunk_key, chunk, |id| {
                         portal_kind(&collisions, mode, id).or_else(|| {
                             piston_arms::resting(runtime, &collisions, mode, id)
@@ -543,6 +545,13 @@ pub(crate) fn update_block_entity_scene(
                 settled = false;
                 continue;
             };
+            if rescanned {
+                // A column of many block entities costs several plain columns to describe, so
+                // it takes more of the frame's budget and the rest wait for later frames.
+                rescans_left = rescans_left.saturating_sub(
+                    chunk.shared_block_entities().len() / columns::BLOCK_ENTITIES_PER_RESCAN_UNIT,
+                );
+            }
             settled &= scan.is_current(chunk);
             scan.seen_frame = frame_stamp;
             #[cfg(feature = "tracy")]

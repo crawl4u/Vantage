@@ -153,6 +153,9 @@ pub(super) fn idle<'a>(
     settled == Some(window) && scans.all(|scan| scan.portals.is_empty() && scan.entities.is_empty())
 }
 
+/// Block entities whose description costs as much as one more column rescan in a frame's budget.
+pub(in crate::block_entities) const BLOCK_ENTITIES_PER_RESCAN_UNIT: usize = 64;
+
 /// Maximum distant-column rescans per frame; near edits bypass this streaming budget.
 pub(in crate::block_entities) const MAX_COLUMN_RESCANS_PER_FRAME: usize = 8;
 
