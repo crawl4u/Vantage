@@ -545,6 +545,8 @@ pub(crate) fn update_block_entity_scene(
             };
             settled &= scan.is_current(chunk);
             scan.seen_frame = frame_stamp;
+            #[cfg(feature = "tracy")]
+            let _portal_zone = bevy::log::info_span!("block_entity.portals").entered();
             let before_portals = submissions.len();
             portals::submit(&mut submissions, &scan.portals, eye, |position| {
                 stream.light_level_at(position)
@@ -552,11 +554,17 @@ pub(crate) fn update_block_entity_scene(
             let portals = (submissions.len() - before_portals) as u32;
             work.candidates += portals;
             work.prepared += portals;
+            #[cfg(feature = "tracy")]
+            drop(_portal_zone);
             let mut full = false;
-            for entity in &scan.entities {
+            let view_misses = scan.view_misses_skippable(clip_from_world);
+            for (index, entity) in scan.entities.iter().enumerate() {
                 if submissions.len() >= MAX_SUBMISSIONS {
                     full = true;
                     break;
+                }
+                if scan.skips(index, view_misses) {
+                    continue;
                 }
                 let Some(template) = entity.template.as_ref() else {
                     continue;
@@ -567,8 +575,12 @@ pub(crate) fn update_block_entity_scene(
                     continue;
                 }
                 // Hidden entities keep animations, map requests and canvases without geometry.
+                #[cfg(feature = "tracy")]
+                let admit_zone = bevy::log::info_span!("block_entity.admit").entered();
                 let mut hidden =
                     !work.admit(culling.as_ref(), clip_from_world, template, [x, y, z]);
+                #[cfg(feature = "tracy")]
+                drop(admit_zone);
                 if !hidden
                     && let Some((low, high)) = culling::bounds(template, [x, y, z])
                     && let Some(eye) = occlusion_eye
@@ -610,6 +622,8 @@ pub(crate) fn update_block_entity_scene(
                         [x, y, z],
                     )
                 } else {
+                    #[cfg(feature = "tracy")]
+                    let _zone = bevy::log::info_span!("block_entity.resolve").entered();
                     resolve(
                         template,
                         [x, y, z],
@@ -621,6 +635,8 @@ pub(crate) fn update_block_entity_scene(
                     )
                 };
                 if let Some(kind) = kind {
+                    #[cfg(feature = "tracy")]
+                    let _zone = bevy::log::info_span!("block_entity.light").entered();
                     // Stateless portal surfaces are admitted from the primary palette above.
                     // A missing or stale NBT record must never add or remove their geometry.
                     if matches!(

@@ -439,3 +439,31 @@ fn only_a_settled_window_without_drawable_cells_skips_its_column_pass() {
     );
     assert!(!idle(Some(&window), &window, [&portal].into_iter()));
 }
+
+/// A column entity of `template` at `x`, `65`, `1`.
+fn entity_of(x: i32, template: Template) -> ColumnEntity {
+    ColumnEntity {
+        key: key(x),
+        nbt: Arc::new(entity_nbt("Sign", [x, 65, 1], "")),
+        runtime_id: 0,
+        template: Some(template),
+    }
+}
+
+#[test]
+fn only_entities_idle_while_hidden_are_skippable() {
+    let entities = [
+        entity_of(
+            0,
+            Template::Conduit {
+                active: false,
+                hunting: false,
+            },
+        ),
+        entity_of(40, Template::EnchantTable),
+    ];
+    let (flags, bounds) = skippable_entities(&entities);
+    assert_eq!(flags, [true, false]);
+    let (low, high) = bounds.expect("the conduit bounds the skippable set");
+    assert!(low[0] <= 0.0 && high[0] < 40.0, "{low:?} {high:?}");
+}

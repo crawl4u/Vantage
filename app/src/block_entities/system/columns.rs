@@ -21,6 +21,10 @@ pub(super) struct ColumnScan {
     pub(super) beacons: BTreeMap<BlockEntityKey, render_model::BeaconModel>,
     /// The frame that last used this scan; older scans are dropped after each frame.
     pub(super) seen_frame: u64,
+    /// Whether each entity does nothing while out of view, parallel to `entities`.
+    skippable: Vec<bool>,
+    /// The box around every skippable entity's cull bounds.
+    skippable_bounds: Option<([f32; 3], [f32; 3])>,
 }
 
 /// One routed block entity and the template its NBT and block describe.
@@ -38,6 +42,7 @@ impl ColumnScan {
         portals: Vec<PortalCell>,
         entities: Vec<ColumnEntity>,
     ) -> Self {
+        let (skippable, skippable_bounds) = skippable_entities(&entities);
         Self {
             sub_chunks: Arc::downgrade(&chunk.shared_sub_chunks()),
             block_entities: Arc::downgrade(&chunk.shared_block_entities()),
@@ -45,13 +50,66 @@ impl ColumnScan {
             entities,
             beacons: BTreeMap::new(),
             seen_frame: 0,
+            skippable,
+            skippable_bounds,
         }
+    }
+
+    /// Whether the entity at `index` may be passed over this frame: `frustum_misses` reports
+    /// that the view misses every skippable entity of the column, and such an entity neither
+    /// draws nor changes any state while hidden.
+    pub(super) fn skips(&self, index: usize, frustum_misses: bool) -> bool {
+        frustum_misses && self.skippable[index]
+    }
+
+    /// Whether the view misses all of the column's skippable entities, so they can be passed
+    /// over without testing each.
+    pub(super) fn view_misses_skippable(&self, clip_from_world: Option<glam::Mat4>) -> bool {
+        self.skippable_bounds
+            .zip(clip_from_world)
+            .is_some_and(|((low, high), matrix)| {
+                !render_model::visibility_bounds::box_intersects_view(matrix, low, high)
+            })
     }
 
     /// Whether `chunk` still holds the maps this scan was built from.
     pub(super) fn is_current(&self, chunk: &Chunk) -> bool {
         chunk.holds_sub_chunks(&self.sub_chunks) && chunk.holds_block_entities(&self.block_entities)
     }
+}
+
+/// Which entities do nothing while hidden by the view, and the box around them. A hidden one
+/// prepares no geometry and advances no animation, map request or canvas, and an unbounded one
+/// is never hidden by the view.
+fn skippable_entities(entities: &[ColumnEntity]) -> (Vec<bool>, Option<([f32; 3], [f32; 3])>) {
+    let mut union: Option<([f32; 3], [f32; 3])> = None;
+    let flags = entities
+        .iter()
+        .map(|entity| {
+            let Some(template) = entity.template.as_ref() else {
+                return false;
+            };
+            let inert = match template {
+                Template::Static(_) | Template::Conduit { .. } => true,
+                Template::ItemFrame { map_id, .. } => map_id.is_none(),
+                Template::Campfire { .. } => true,
+                _ => false,
+            };
+            let bounds = inert
+                .then(|| super::culling::bounds(template, entity.key.position()))
+                .flatten();
+            if let Some((low, high)) = bounds {
+                union = Some(union.map_or((low, high), |(union_low, union_high)| {
+                    (
+                        std::array::from_fn(|axis| union_low[axis].min(low[axis])),
+                        std::array::from_fn(|axis| union_high[axis].max(high[axis])),
+                    )
+                }));
+            }
+            bounds.is_some()
+        })
+        .collect();
+    (flags, union)
 }
 
 /// The terrain and column window one pass scanned: while they are unchanged after a pass
