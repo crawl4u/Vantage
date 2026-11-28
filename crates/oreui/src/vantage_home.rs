@@ -450,9 +450,10 @@ fn account_menu(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout, size:
     let height = rows as f32 * row_h + 10.0 * s;
     let top = anchor[3] + 6.0 * s;
     let panel = [anchor[0], top, anchor[2], top + height];
-    // A window as wide as the list reveals it from the top while it travels down out of the button.
-    let window = [panel[0] - 6.0 * s, top, panel[2] + 6.0 * s, top + (height + 8.0 * s) * open];
-    let slide = -(1.0 - open) * (height + 10.0 * s);
+    // The list travels down out of the button's lower edge, which is where it is cut: it comes from behind the button
+    // and goes back behind it, with nothing cut anywhere else.
+    let window = [panel[0] - 8.0 * s, anchor[3] - 1.0 * s, panel[2] + 8.0 * s, top + height + 12.0 * s];
+    let slide = -(1.0 - open) * (height + 6.0 * s + 6.0 * s);
     let faded = canvas.alpha;
     canvas.alpha *= (open * 1.6).min(1.0);
     let scope = canvas.begin_clip(window)?;
