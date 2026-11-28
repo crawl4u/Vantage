@@ -198,7 +198,9 @@ pub(in crate::modding) fn prepare_native_input(
     if focused && (absorbed || close_requested) {
         open = false;
     }
-    presentation.mod_ui_mut().set_mod_panel_open(open);
+    if open != presentation.mod_ui().mod_panel_open() {
+        presentation.mod_ui_mut().set_mod_panel_open(open);
+    }
     let before_pointer_open = open;
     let primary_pressed = mouse
         .as_ref()

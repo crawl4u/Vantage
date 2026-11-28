@@ -86,25 +86,30 @@ pub(crate) struct NativeTouch {
 
 /// Presents Vantage's buttons beside any mod's and hands Vantage the taps on its own.
 pub(super) fn present_touch<'a>(
-    presentation: &mut UiPresentationResource,
+    presentation: &mut bevy::prelude::ResMut<UiPresentationResource>,
     native: Option<&'a mut NativeTouch>,
     others: impl Iterator<Item = (u64, &'a ui::mod_touch::TouchButton)> + Clone,
 ) {
     let mut native = native;
-    let mut taps = Vec::new();
-    for (owner, id) in presentation.take_mod_touch_taps() {
-        if owner == NATIVE_TOUCH_OWNER {
-            taps.push(id);
+    client_shell::ui_resources::update(presentation, |presentation| {
+        let mut taps = Vec::new();
+        let taken = presentation.take_mod_touch_taps();
+        let tapped = !taken.is_empty();
+        for (owner, id) in taken {
+            if owner == NATIVE_TOUCH_OWNER {
+                taps.push(id);
+            }
         }
-    }
-    if let Some(native) = native.as_deref_mut() {
-        native.taps.extend(taps);
-        native.taps.truncate(ui::mod_touch::MAX_QUEUED_TOUCH_PRESSES);
-    }
-    let own: &[ui::mod_touch::TouchButton] = native.map_or(&[], |native| &native.buttons);
-    presentation.set_mod_touch_buttons(
-        others.chain(own.iter().map(|button| (NATIVE_TOUCH_OWNER, button))),
-    );
+        if let Some(native) = native.as_deref_mut() {
+            native.taps.extend(taps);
+            native.taps.truncate(ui::mod_touch::MAX_QUEUED_TOUCH_PRESSES);
+        }
+        let own: &[ui::mod_touch::TouchButton] = native.map_or(&[], |native| &native.buttons);
+        // Only a real change marks the presentation changed, so a still HUD repeats its frame.
+        presentation.set_mod_touch_buttons(
+            others.chain(own.iter().map(|button| (NATIVE_TOUCH_OWNER, button))),
+        ) | tapped
+    });
 }
 
 /// What a Vantage frame changes in the client, beyond the HUD and the menu.
