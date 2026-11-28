@@ -417,7 +417,10 @@ fn account(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Result<
     button(canvas, view, layout.account, Art::User, &label, Some(action), s)?;
     if action == MenuAction::ToggleAccountMenu {
         let b = layout.account;
-        let turn = if view.feeds.account_menu_open { -std::f32::consts::FRAC_PI_2 } else { std::f32::consts::FRAC_PI_2 };
+        // The same easing the list slides with, so the arrow turns as it opens and shuts.
+        let state = canvas.interaction(view, Some(action));
+        let open = canvas.feedback(state, true, view.feeds.account_menu_open, crate::motion::Kind::Slide).selected.clamp(0.0, 1.0);
+        let turn = std::f32::consts::FRAC_PI_2 * (1.0 - 2.0 * open);
         rounded::icon_turned(canvas, Art::ChevronRight, centred([b[2] - 30.0 * s, b[1], b[2] - 10.0 * s, b[3]], 13.0 * s), TEXT, turn)?;
     }
     let go = |screen| Some(MenuAction::Navigate(screen));
