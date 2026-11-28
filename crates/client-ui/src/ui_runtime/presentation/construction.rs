@@ -125,6 +125,7 @@ impl UiPresentationRuntime {
             menu_artwork_loader: Default::default(),
             menu_seconds: 0.0,
             menu_preview_fade: None,
+            hud_over_menu: false,
             scene_clocks: Default::default(),
             scene_clock: Default::default(),
             menu_artwork: menu_artwork::MenuArtworkAtlas::default(),

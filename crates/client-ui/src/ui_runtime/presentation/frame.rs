@@ -405,6 +405,16 @@ impl UiPresentationRuntime {
                 metrics,
                 [content_width, content_height],
             );
+            // The HUD editor opened over a launcher screen still shows the HUD to arrange.
+            if self.menu_view.is_some()
+                && self.screens.mod_ui.mod_panel_open()
+                && self.screens.mod_ui.mod_panel_shows_gameplay_hud()
+            {
+                self.hud_over_menu = true;
+                self.append_mod_hud(player_runtime, runtime, &mut nodes, &mut next_id, metrics, content);
+                self.append_hud_surfaces(player_runtime, runtime, &mut nodes, &mut next_id, metrics, content);
+                self.hud_over_menu = false;
+            }
             self.append_mod_panel(
                 player_runtime,
                 runtime,

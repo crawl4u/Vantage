@@ -90,6 +90,10 @@ impl UiPresentationRuntime {
         runtime: &UiRuntime,
     ) -> bool {
         let mod_ui = &self.screens.mod_ui;
+        // Under a mod's menu opened over a launcher screen, the HUD shows while that menu keeps the gameplay HUD.
+        if self.hud_over_menu {
+            return mod_ui.mod_panel_open() && mod_ui.mod_panel_shows_gameplay_hud();
+        }
         !runtime.ui_focused(player)
             && self.menu_view.is_none()
             && self.loading_stage.is_none()
@@ -114,9 +118,9 @@ impl UiPresentationRuntime {
         content: [f32; 2],
     ) {
         if !self.mod_hud_visible(player_runtime, runtime)
-            || runtime.ui_focused(player_runtime)
+            || (runtime.ui_focused(player_runtime) && !self.hud_over_menu)
             || self.loading_stage.is_some()
-            || !self.screens.hud.hud.has_visible_content()
+            || (!self.screens.hud.hud.has_visible_content() && !self.hud_over_menu)
         {
             return;
         }
@@ -138,7 +142,7 @@ impl UiPresentationRuntime {
         content: [f32; 2],
     ) {
         self.refresh_label_metrics(metrics);
-        if !self.mod_hud_visible(player, runtime) || !self.screens.hud.hud.has_visible_content() {
+        if !self.mod_hud_visible(player, runtime) || (!self.screens.hud.hud.has_visible_content() && !self.hud_over_menu) {
             return;
         }
         let translate = |key: &str| runtime.translation(key);

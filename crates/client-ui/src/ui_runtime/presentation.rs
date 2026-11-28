@@ -225,6 +225,8 @@ pub struct UiPresentationRuntime {
     menu_seconds: f64,
     /// Where the menu's character fades out, as fractions of its picture's height: from here to there.
     menu_preview_fade: Option<(f32, f32)>,
+    /// The HUD is being drawn under a mod's menu opened over a launcher screen (the HUD editor on the title).
+    hud_over_menu: bool,
     scene_clocks: super::scene_stack::SceneClocks,
     /// The drawing scene's transition event clocks.
     scene_clock: std::collections::BTreeMap<String, f64>,
