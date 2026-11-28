@@ -29,6 +29,13 @@ pub struct DynamicPage {
 /// Size of one text canvas cell in atlas pixels.
 pub const TEXT_CELL: [u32; 2] = [96, 48];
 const TEXT_COLUMNS: u32 = 10;
+/// Width the scene gives the atlas texture so each text page holds twice the canvases; the
+/// static artwork keeps its own narrower rows in the left part.
+pub(super) const DYNAMIC_ATLAS_WIDTH: u32 = 2048;
+/// Text cells per row of an atlas `atlas_width` pixels wide.
+const fn text_columns(atlas_width: u32) -> u32 {
+    atlas_width / TEXT_CELL[0]
+}
 /// Rows of text cells added each time the text strip grows.
 const TEXT_PAGE_ROWS: u32 = 10;
 const TEXT_PAGE_HEIGHT: u32 = TEXT_CELL[1] * TEXT_PAGE_ROWS;
@@ -48,6 +55,8 @@ pub(super) struct DynamicLayout {
     text: Vec<u32>,
     maps: Vec<u32>,
     height: u32,
+    /// Text cells per row of a page, which the atlas width sets.
+    text_columns: u32,
 }
 
 impl Default for DynamicLayout {
@@ -56,6 +65,7 @@ impl Default for DynamicLayout {
             maps: vec![0],
             text: vec![MAP_STRIP_HEIGHT],
             height: dynamic_height(1),
+            text_columns: TEXT_COLUMNS,
         }
     }
 }
@@ -123,6 +133,8 @@ impl TextureRef {
 #[derive(Clone, Debug)]
 pub struct BlockEntityAtlas {
     size: [u32; 2],
+    /// Pixels per row of the static artwork, which may be narrower than the texture.
+    static_width: u32,
     static_height: u32,
     static_rgba8: Arc<[u8]>,
     placements: BTreeMap<Box<str>, AtlasRect>,
@@ -136,6 +148,7 @@ impl BlockEntityAtlas {
         let [width, static_height] = assets.atlas_size();
         Self {
             size: [width, static_height + dynamic_height(1)],
+            static_width: width,
             static_height,
             static_rgba8: Arc::clone(assets.atlas_rgba8()),
             placements: assets
@@ -156,6 +169,25 @@ impl BlockEntityAtlas {
             identity: assets.identity(),
             layout: DynamicLayout::default(),
         }
+    }
+
+    /// Widens the texture so text pages hold more canvases; static rows keep their stride.
+    pub fn widen_for_dynamic_cells(&mut self) {
+        self.size[0] = self.size[0].max(DYNAMIC_ATLAS_WIDTH.min(MAX_ATLAS_SIDE));
+    }
+
+    /// A copy of the atlas widened by [`Self::widen_for_dynamic_cells`].
+    #[must_use]
+    pub fn widened(&self) -> Self {
+        let mut atlas = self.clone();
+        atlas.widen_for_dynamic_cells();
+        atlas
+    }
+
+    /// Pixels per row of the static artwork.
+    #[must_use]
+    pub const fn static_width(&self) -> u32 {
+        self.static_width
     }
 
     /// Text pages the atlas height currently covers.
@@ -239,15 +271,17 @@ impl BlockEntityAtlas {
     /// Shelf-packs `textures` into new static rows below the packed ones, moving the dynamic
     /// strips down; textures wider than the atlas or already present are skipped.
     pub(super) fn append_textures(&mut self, textures: &[StaticTexture]) {
-        let Some((added_height, placements)) = appended_layout(self.size[0], textures, |name| {
-            self.placements.contains_key(name)
-        }) else {
+        let Some((added_height, placements)) =
+            appended_layout(self.static_width, textures, |name| {
+                self.placements.contains_key(name)
+            })
+        else {
             return;
         };
         if placements.is_empty() {
             return;
         }
-        let width = self.size[0];
+        let width = self.static_width;
         let height = self.static_height + added_height;
         let mut pixels = self.static_rgba8.to_vec();
         pixels.resize(height as usize * width as usize * 4, 0);
@@ -291,18 +325,20 @@ impl BlockEntityAtlas {
         }
         let row = rect.y as u32 + y;
         let column = rect.x as u32 + x;
-        let start = (row as usize * self.size[0] as usize + column as usize) * 4;
+        let start = (row as usize * self.static_width as usize + column as usize) * 4;
         self.static_rgba8.get(start..start + 4)?.try_into().ok()
     }
 
     /// The rect of dynamic text cell `slot`.
     #[must_use]
     pub fn text_cell(&self, slot: usize) -> Option<AtlasRect> {
-        let offset = *self.layout.text.get(slot / TEXT_SLOT_COUNT)?;
-        let slot = (slot % TEXT_SLOT_COUNT) as u32;
+        let columns = self.layout.text_columns;
+        let page_slots = (columns * TEXT_PAGE_ROWS) as usize;
+        let offset = *self.layout.text.get(slot / page_slots)?;
+        let slot = (slot % page_slots) as u32;
         Some(AtlasRect {
-            x: ((slot % TEXT_COLUMNS) * TEXT_CELL[0]) as f32,
-            y: (self.static_height + offset + (slot / TEXT_COLUMNS) * TEXT_CELL[1]) as f32,
+            x: ((slot % columns) * TEXT_CELL[0]) as f32,
+            y: (self.static_height + offset + (slot / columns) * TEXT_CELL[1]) as f32,
             width: TEXT_CELL[0] as f32,
             height: TEXT_CELL[1] as f32,
         })
@@ -519,16 +555,20 @@ impl DynamicCells {
         if !Self::accepts_width(atlas_width) {
             return None;
         }
+        let columns = text_columns(atlas_width);
         Some(Self {
             text: CellPool::new(
                 atlas_width,
                 TEXT_CELL,
-                TEXT_COLUMNS,
+                columns,
                 TEXT_PAGE_ROWS,
                 MAX_TEXT_PAGES,
             ),
             maps: CellPool::new(atlas_width, MAP_CELL, MAP_COLUMNS, MAP_ROWS, 1),
-            layout: DynamicLayout::default(),
+            layout: DynamicLayout {
+                text_columns: columns,
+                ..DynamicLayout::default()
+            },
             height_limit: MAX_ATLAS_SIDE,
         })
     }
@@ -977,6 +1017,52 @@ mod tests {
         assert_eq!(atlas.size()[1], 5 + dynamic_height(2));
         assert_eq!(atlas.text_cell(0).unwrap().y, (5 + MAP_STRIP_HEIGHT) as f32);
         assert!(atlas.text_cell(TEXT_SLOT_COUNT).is_some());
+    }
+}
+
+#[cfg(test)]
+mod widened_tests {
+    use super::*;
+
+    /// A widened atlas keeps its static rows and fits more text cells per page.
+    #[test]
+    fn widened_atlas_keeps_static_rows_and_doubles_text_cells() {
+        let bytes = assets::encode_block_entity_catalog(
+            b"{}",
+            MIN_DYNAMIC_ATLAS_WIDTH,
+            2,
+            &vec![3u8; MIN_DYNAMIC_ATLAS_WIDTH as usize * 2 * 4],
+            &[],
+        )
+        .unwrap();
+        let narrow = BlockEntityAtlas::from_assets(
+            &assets::RuntimeBlockEntityAssets::decode(&bytes).unwrap(),
+        );
+        let mut atlas = narrow.widened();
+        assert_eq!(atlas.size()[0], DYNAMIC_ATLAS_WIDTH);
+        assert_eq!(atlas.static_width(), MIN_DYNAMIC_ATLAS_WIDTH);
+        assert_eq!(atlas.static_rgba8().len(), narrow.static_rgba8().len());
+        let mut cells = DynamicCells::new(atlas.size()[0]).unwrap();
+        atlas.set_layout(cells.layout());
+        let columns = text_columns(DYNAMIC_ATLAS_WIDTH);
+        assert!(columns > TEXT_COLUMNS);
+        let page_slots = (columns * TEXT_PAGE_ROWS) as usize;
+        let last = atlas.text_cell(page_slots - 1).unwrap();
+        assert_eq!(last.x, ((columns - 1) * TEXT_CELL[0]) as f32);
+        assert!(last.x + last.width <= DYNAMIC_ATLAS_WIDTH as f32);
+        assert!(atlas.text_cell(page_slots).is_none());
+        cells.begin_frame();
+        for key in 0..page_slots as u64 {
+            assert!(
+                cells
+                    .text_slot(key, || vec![5; (TEXT_CELL[0] * TEXT_CELL[1] * 4) as usize])
+                    .is_some()
+            );
+            if key % MAX_NEW_CELLS_PER_FRAME as u64 == 15 {
+                cells.begin_frame();
+            }
+        }
+        assert_eq!(cells.text_pages(), 1);
     }
 }
 

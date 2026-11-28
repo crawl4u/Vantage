@@ -152,6 +152,7 @@ pub fn fallback_atlas() -> &'static Arc<super::BlockEntityAtlasImage> {
         Arc::new(super::BlockEntityAtlasImage {
             identity: [0; 32],
             size: [1; 2],
+            static_width: 1,
             static_height: 1,
             static_rgba8: Arc::from([255; 4]),
         })

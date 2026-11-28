@@ -457,7 +457,7 @@ fn upload_atlas(
             queue,
             &texture,
             0,
-            width,
+            atlas.static_width,
             atlas.static_height,
             &atlas.static_rgba8,
         );

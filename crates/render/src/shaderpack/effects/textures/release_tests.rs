@@ -106,6 +106,7 @@ pub(crate) fn publish(world: &mut World, value: u8, particles: bool) {
                 render_model::block_entity::BlockEntityAtlasImage {
                     identity: [value; 32],
                     size: [side; 2],
+                    static_width: side,
                     static_height: side,
                     static_rgba8: vec![value; (side * side * 4) as usize].into(),
                 },

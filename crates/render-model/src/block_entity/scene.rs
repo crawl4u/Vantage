@@ -239,6 +239,8 @@ impl BlockEntityFrame {
 pub struct BlockEntityAtlasImage {
     pub identity: [u8; 32],
     pub size: [u32; 2],
+    /// Pixels per row of `static_rgba8`, which the texture may be wider than.
+    pub static_width: u32,
     pub static_height: u32,
     pub static_rgba8: Arc<[u8]>,
 }
@@ -248,6 +250,7 @@ impl BlockEntityAtlasImage {
         Self {
             identity: atlas.identity(),
             size: atlas.size(),
+            static_width: atlas.static_width(),
             static_height: atlas.static_height(),
             static_rgba8: Arc::clone(atlas.static_rgba8()),
         }
@@ -309,7 +312,7 @@ impl BlockEntityScene {
     /// Installs worker-built artwork for a new session, clearing cached sign and map canvases.
     pub fn install_prepared_assets(&mut self, artwork: &PreparedBlockEntityArtwork) {
         if let Some(text) = self.text.as_mut() {
-            text.reset(artwork.atlas.size()[0])
+            text.reset(artwork.atlas.widened().size()[0])
                 .expect("prepared artwork admits dynamic atlas rows");
         }
         assert!(self.reload_prepared_assets(artwork));
@@ -328,7 +331,7 @@ impl BlockEntityScene {
     /// Returns false without changing the scene if cached pages or text headroom do not fit.
     #[must_use]
     pub fn reload_prepared_assets(&mut self, artwork: &PreparedBlockEntityArtwork) -> bool {
-        let mut atlas = artwork.atlas.clone();
+        let mut atlas = artwork.atlas.widened();
         let text = self.text.get_or_insert_with(|| {
             DynamicCells::new(atlas.size()[0]).expect("prepared artwork admits dynamic atlas rows")
         });
