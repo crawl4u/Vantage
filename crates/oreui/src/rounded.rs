@@ -95,6 +95,11 @@ pub(crate) fn logo(canvas: &mut Canvas<'_>, b: Bounds, part: Option<vantage_gui:
     place(canvas, &vantage_gui::logo::mesh(part, rect(b), None, 1.0))
 }
 
+/// Draws the Vantage mark fitted into `b` as one flat colour, fully white for the switch that leads to the Vantage style.
+pub(crate) fn mark_flat(canvas: &mut Canvas<'_>, b: Bounds, flat: [u8; 4]) -> Result<(), PaintError> {
+    place(canvas, &vantage_gui::logo::mesh(Some(vantage_gui::logo::Part::Mark), rect(b), Some(flat), 1.0))
+}
+
 /// Draws the converted icon `art` over the square `b`, in `tint`.
 pub(crate) fn icon(canvas: &mut Canvas<'_>, art: Art, b: Bounds, tint: [u8; 4]) -> Result<(), PaintError> {
     let (scale, x, y) = ((b[2] - b[0]) / GRID, b[0], b[1]);

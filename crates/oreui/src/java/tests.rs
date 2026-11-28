@@ -151,9 +151,9 @@ fn the_vantage_title_offers_its_actions_inside_the_window_and_the_styles_take_tu
     });
     assert!(hits.iter().any(|(hit, _)| *hit == MenuAction::PlayLocalWorld(0)));
     assert!(hits.iter().any(|(hit, _)| *hit == MenuAction::Navigate(MenuScreen::DressingRoom)));
-    // The style button goes Bedrock, Java, Vantage and round again.
-    let mut style = MenuStyle::Bedrock;
-    for expected in [MenuStyle::Java, MenuStyle::Vantage, MenuStyle::Bedrock] {
+    // The style button goes Vantage, Java, Bedrock and round again.
+    let mut style = MenuStyle::Vantage;
+    for expected in [MenuStyle::Java, MenuStyle::Bedrock, MenuStyle::Vantage] {
         style = style.other();
         assert_eq!(style, expected);
     }

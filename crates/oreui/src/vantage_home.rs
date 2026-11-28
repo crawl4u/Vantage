@@ -231,9 +231,15 @@ pub(crate) fn style_square_bounds(size: [f32; 2]) -> Bounds {
     Layout::new(size[0], size[1], logo::SIZE[0] / logo::SIZE[1]).corner[0]
 }
 
-/// The switch's picture, drawn over the button of whichever style is showing.
-pub(crate) fn draw_style_icon(canvas: &mut Canvas<'_>, bounds: Bounds) -> Result<(), PaintError> {
-    rounded::icon(canvas, Art::Creeper, centred(bounds, (bounds[2] - bounds[0]) * 0.52), TEXT)
+/// The switch's picture, drawn over the button of whichever style is showing: it shows the style the button leads to,
+/// the Vantage mark in plain white for Vantage.
+pub(crate) fn draw_style_icon(canvas: &mut Canvas<'_>, bounds: Bounds, leads_to: MenuStyle) -> Result<(), PaintError> {
+    let inner = centred(bounds, (bounds[2] - bounds[0]) * 0.56);
+    match leads_to {
+        MenuStyle::Vantage => rounded::mark_flat(canvas, inner, [255, 255, 255, 255]),
+        MenuStyle::Java => rounded::icon(canvas, Art::Creeper, inner, TEXT),
+        MenuStyle::Bedrock => rounded::icon(canvas, Art::Cube, inner, TEXT),
+    }
 }
 
 /// Draws the Vantage title and returns where the player's character stands for the adapter to draw.
@@ -287,7 +293,7 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     }
     // The square buttons: menu style, inbox, fullscreen and quit, then the Mod API.
     let (index, value) = view.settings_options.menu_style_switch();
-    let style_name = format!("Menu style: {}", view.settings_options.menu_style().label());
+    let style_name = format!("Switch to {}", view.settings_options.menu_style().other().label());
     let unread = view.feeds.home.inbox_unread;
     let inbox = if unread == 0 { "Inbox".to_owned() } else { format!("Inbox ({})", unread.min(99)) };
     let fullscreen = if view.fullscreen { "Leave fullscreen" } else { "Fullscreen" };
@@ -321,12 +327,17 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     Ok(character)
 }
 
-/// Quickplay: a heading and the recent worlds and servers, each its own control apart from the Singleplayer button.
+/// Quickplay: a heading button that folds the recent worlds and servers away and unfolds them again, each of them one
+/// press from playing.
 fn quickplay(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Result<(), PaintError> {
     let s = layout.scale;
     let b = layout.quickplay;
     let head = [b[0], b[1], b[2], b[1] + 36.0 * s];
-    plate(canvas, head, s, false, None)?;
+    let toggle = MenuAction::ToggleQuickplay;
+    let state = canvas.interaction(view, Some(toggle));
+    // How far the list is unfolded, easing between 0 (folded) and 1 (open) when the heading is pressed.
+    let open = canvas.feedback(state, true, !view.feeds.quickplay_collapsed, crate::motion::Kind::Disclosure).selected.clamp(0.0, 1.0);
+    plate(canvas, head, s, state.hovered || state.focused, None)?;
     let style = text(canvas, 14.0, s);
     let width = canvas.measure("Quickplay", style)?;
     let (icon, gap) = (16.0 * s, 9.0 * s);
@@ -334,16 +345,33 @@ fn quickplay(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Resul
     rounded::icon(canvas, Art::ArrowIn, centred([left, head[1], left + icon, head[3]], icon), TEXT)?;
     canvas.text_centred("Quickplay", [left + icon + gap, head[1], left + icon + gap + width + 1.0, head[3]], style, TEXT, false)?;
     rounded::icon(canvas, Art::Down, centred([head[2] - 28.0 * s, head[1], head[2] - 10.0 * s, head[3]], 11.0 * s), MUTED)?;
+    canvas.hit(toggle, head)?;
+    if open <= 0.01 {
+        return Ok(());
+    }
+    // The rows fade in as they slide down from under the heading, and cannot be pressed until they are mostly there.
+    let slide = (1.0 - open) * -14.0 * s;
+    let faded = canvas.alpha;
+    canvas.alpha *= open;
+    let result = quickplay_rows(canvas, view, layout, slide, open > 0.6);
+    canvas.alpha = faded;
+    result
+}
+
+/// The Quickplay rows, shifted down by `slide` pixels; they take presses only while `live`.
+fn quickplay_rows(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout, slide: f32, live: bool) -> Result<(), PaintError> {
+    let s = layout.scale;
+    let b = layout.quickplay;
     let rows = recent(view);
     if rows.is_empty() {
-        let row = [b[0], b[1] + 44.0 * s, b[2], b[1] + (44.0 + ROW - 6.0) * s];
-        return button(canvas, view, row, Art::Cube, "Create a world", Some(MenuAction::Navigate(MenuScreen::Play)), s * 0.9);
+        let row = [b[0], b[1] + 44.0 * s + slide, b[2], b[1] + (44.0 + ROW - 6.0) * s + slide];
+        return button(canvas, view, row, Art::Cube, "Create a world", live.then_some(MenuAction::Navigate(MenuScreen::Play)), s * 0.9);
     }
     for (n, (name, line, action, art)) in rows.into_iter().enumerate() {
-        let y = b[1] + (44.0 + n as f32 * ROW) * s;
+        let y = b[1] + (44.0 + n as f32 * ROW) * s + slide;
         let row = [b[0], y, b[2], y + (ROW - 6.0) * s];
         let state = canvas.interaction(view, Some(action));
-        plate(canvas, row, s, state.hovered || state.focused, None)?;
+        plate(canvas, row, s, live && (state.hovered || state.focused), None)?;
         // The thumbnail: a rounded tile holding the kind of entry.
         let tile = [row[0] + 6.0 * s, row[1] + 6.0 * s, row[0] + 6.0 * s + (ROW - 18.0) * s, row[3] - 6.0 * s];
         rounded::fill(canvas, tile, 5.0 * s, [255, 255, 255, 26])?;
@@ -355,7 +383,9 @@ fn quickplay(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Resul
         canvas.text_line(&name, [left, row[1] + 6.0 * s], room, name_style, TEXT)?;
         canvas.text_line(&line, [left, row[1] + 22.0 * s], room, line_style, MUTED)?;
         rounded::icon(canvas, Art::ChevronRight, centred([row[2] - 26.0 * s, row[1], row[2] - 8.0 * s, row[3]], 13.0 * s), MUTED)?;
-        canvas.hit(action, row)?;
+        if live {
+            canvas.hit(action, row)?;
+        }
     }
     Ok(())
 }

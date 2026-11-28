@@ -36,13 +36,13 @@ impl MenuStyle {
         matches!(self, Self::Java | Self::Vantage)
     }
 
-    /// The next style in turn, for the toggle buttons: Bedrock, Java, Vantage and round again.
+    /// The next style in turn, for the toggle buttons: Vantage, Java, Bedrock and round again.
     #[must_use]
     pub const fn other(self) -> Self {
         match self {
-            Self::Bedrock => Self::Java,
-            Self::Java => Self::Vantage,
-            Self::Vantage => Self::Bedrock,
+            Self::Vantage => Self::Java,
+            Self::Java => Self::Bedrock,
+            Self::Bedrock => Self::Vantage,
         }
     }
 
@@ -172,8 +172,8 @@ mod tests {
         assert_eq!(usize::from(index), SettingId::MenuStyle.index());
         assert!(options.set(usize::from(index), value));
         let restored = SettingsOptions::decode(&serde_json::to_vec(&options).unwrap()).unwrap();
-        assert_eq!(restored.menu_style(), MenuStyle::Bedrock);
-        assert_eq!(restored.menu_style_switch().1, MenuStyle::Java.value());
+        assert_eq!(restored.menu_style(), MenuStyle::Java);
+        assert_eq!(restored.menu_style_switch().1, MenuStyle::Bedrock.value());
     }
 
     #[test]

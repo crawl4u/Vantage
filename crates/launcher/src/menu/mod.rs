@@ -142,6 +142,8 @@ pub enum MenuAction {
     OpenAccounts,
     /// Opens or closes the account list that drops down from the Vantage title's account button.
     ToggleAccountMenu,
+    /// Folds the Vantage title's Quickplay list away, or unfolds it.
+    ToggleQuickplay,
     /// Asks Vantage to open its mod menu over the current screen.
     OpenModMenu,
     AddAccount,

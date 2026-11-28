@@ -25,7 +25,7 @@ pub(super) fn draw(
         "",
         Some(MenuAction::SettingsOption(index, value)),
     )?;
-    super::vantage_home::draw_style_icon(canvas, bounds)
+    super::vantage_home::draw_style_icon(canvas, bounds, view.settings_options.menu_style().other())
 }
 
 #[cfg(test)]
@@ -63,7 +63,7 @@ mod tests {
         let (action, bounds) = toggle_hit(&view, size);
         assert_eq!(
             action,
-            MenuAction::SettingsOption(index, MenuStyle::Java.value())
+            MenuAction::SettingsOption(index, MenuStyle::Vantage.value())
         );
         assert!(
             bounds[0] >= 0.0 && bounds[2] <= size[0] && bounds[1] >= 0.0 && bounds[3] <= size[1]
@@ -72,10 +72,10 @@ mod tests {
         let options = Arc::make_mut(&mut view.settings_options);
         assert!(options.set(index.into(), MenuStyle::Java.value()));
         let (action, _) = toggle_hit(&view, size);
-        // From Java the style button goes on to Vantage, and from Vantage back to Bedrock.
+        // From Java the style button goes on to Bedrock, from Bedrock to Vantage and from Vantage to Java.
         assert_eq!(
             action,
-            MenuAction::SettingsOption(index, MenuStyle::Vantage.value())
+            MenuAction::SettingsOption(index, MenuStyle::Bedrock.value())
         );
     }
 }

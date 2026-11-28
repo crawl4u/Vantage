@@ -624,6 +624,7 @@ impl MenuRuntime {
             }
             MenuAction::OpenAccounts => self.open_accounts(),
             MenuAction::ToggleAccountMenu => self.toggle_account_menu(),
+            MenuAction::ToggleQuickplay => self.feeds.quickplay_collapsed = !self.feeds.quickplay_collapsed,
             MenuAction::OpenModMenu => self.mod_menu_requested = true,
             MenuAction::AddAccount => {
                 self.feeds.account_menu_open = false;

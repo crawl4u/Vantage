@@ -285,7 +285,7 @@ pub(super) fn button_toggle(
         Some(MenuAction::SettingsOption(index, value)),
         unit,
     )?;
-    crate::vantage_home::draw_style_icon(canvas, bounds)
+    crate::vantage_home::draw_style_icon(canvas, bounds, view.settings_options.menu_style().other())
 }
 
 #[cfg(test)]
