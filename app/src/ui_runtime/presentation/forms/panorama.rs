@@ -8,7 +8,10 @@ use launcher::menu::settings_options::{SettingId, menu_style::MenuStyle};
 use render_model::panorama::{launcher_faces, launcher_view, overlay_tint};
 use render_scene::PanoramaScene;
 use std::{sync::Arc, time::Instant};
-/// How far the Vantage title blurs the panorama (clip-space units) and how dark it dims it.
+/// How long the blur takes to fade in or out.
+const BLUR_FADE_SECONDS: f32 = 0.6;
+
+/// How far the Vantage menus blur the panorama (clip-space units) and how dark it dims it.
 const TITLE_BLUR: f32 = 0.05;
 const TITLE_DIM: f32 = 0.22;
 
@@ -62,6 +65,7 @@ pub(crate) fn drive_menu_panorama(
     };
     if state.as_ref().is_none_or(|state| !state.is_source(assets)) {
         let seconds = state.as_ref().map_or(0.0, |state| state.seconds);
+        let previous_blur = state.as_ref().map_or(0.0, |state| state.blur);
         let previous = state.replace(PanoramaState {
             source: assets.clone(),
             last: Instant::now(),
@@ -69,6 +73,7 @@ pub(crate) fn drive_menu_panorama(
             tint: overlay_tint(assets),
             java_style,
             packs: stack.clone(),
+            blur: previous_blur,
         });
         if let Some(previous) = previous {
             client_runtime::session::release_off_frame(previous);
@@ -99,19 +104,27 @@ pub(crate) fn drive_menu_panorama(
     let speed = menu.as_ref().map_or(1.0, |menu| {
         menu.settings_snapshot().0.value(SettingId::PanoramaSpeed) as f32 / 100.0
     });
-    state.seconds += now.duration_since(state.last).as_secs_f32() * speed;
+    let elapsed = now.duration_since(state.last).as_secs_f32();
+    state.seconds += elapsed * speed;
     state.last = now;
     let has_faces = scene.has_faces();
-    // The Vantage title sits over a blurred, dimmed panorama so its controls read clearly.
-    let vantage_title = menu.as_deref().is_some_and(|menu| {
-        menu.screen() == launcher::menu::MenuScreen::Home
-            && menu.settings_snapshot().0.menu_style() == MenuStyle::Vantage
-    });
+    // Every Vantage-style menu sits over a blurred, dimmed panorama so its controls read clearly; the blur fades in
+    // when a menu opens and out when the style changes.
+    let vantage = menu
+        .as_deref()
+        .is_some_and(|menu| menu.settings_snapshot().0.menu_style() == MenuStyle::Vantage);
+    let wanted = if vantage && shown { 1.0 } else { 0.0 };
+    let step = elapsed / BLUR_FADE_SECONDS;
+    state.blur = if state.blur < wanted { (state.blur + step).min(wanted) } else { (state.blur - step).max(wanted) };
+    let blur = state.blur;
     scene.show((shown && has_faces).then(|| {
         let mut view = launcher_view(state.seconds, aspect, state.tint);
-        if vantage_title {
-            view.blur = TITLE_BLUR;
-            view.tint = [0.0, 0.0, 0.0, view.tint[3].max(TITLE_DIM)];
+        if blur > 0.0 {
+            // Eased, so the picture softens quickly at first and settles.
+            let eased = 1.0 - (1.0 - blur).powi(2);
+            view.blur = TITLE_BLUR * eased;
+            let dim = view.tint[3] + (view.tint[3].max(TITLE_DIM) - view.tint[3]) * eased;
+            view.tint = [view.tint[0] * (1.0 - eased), view.tint[1] * (1.0 - eased), view.tint[2] * (1.0 - eased), dim];
         }
         view
     }));
@@ -127,6 +140,8 @@ pub(crate) struct PanoramaState {
     java_style: bool,
     /// The resource packs the Java panorama was last read with.
     packs: Option<Arc<resource_pack::ValidatedPackStack>>,
+    /// How far the Vantage menus' blur has faded in, from 0 (sharp) to 1.
+    blur: f32,
 }
 
 fn same_stack(
