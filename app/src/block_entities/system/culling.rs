@@ -66,6 +66,9 @@ pub(super) struct CaveCulling<'a, K> {
     camera: SubChunkKey,
     generation: u64,
     known: K,
+    /// The sections last asked about and the answer: block entities arrive in key order, so
+    /// neighbours mostly share the sections their bounds touch.
+    last: std::cell::Cell<Option<([i32; 3], [i32; 3], bool)>>,
 }
 
 impl<'a, K: Fn(SubChunkKey) -> bool> CaveCulling<'a, K> {
@@ -80,13 +83,27 @@ impl<'a, K: Fn(SubChunkKey) -> bool> CaveCulling<'a, K> {
             camera,
             generation,
             known,
+            last: std::cell::Cell::new(None),
         }
     }
 
     /// Whether every section touched by conservative bounds is known and unreached.
     fn hides(&self, low: [f32; 3], high: [f32; 3]) -> bool {
-        self.cave
-            .hides_box(self.camera, self.generation, &self.known, low, high)
+        if low.iter().chain(&high).any(|value| !value.is_finite()) {
+            return false;
+        }
+        let section = |value: f32| (value.floor() as i32).div_euclid(16);
+        let (low, high) = (low.map(section), high.map(section));
+        if let Some((last_low, last_high, hidden)) = self.last.get()
+            && (last_low, last_high) == (low, high)
+        {
+            return hidden;
+        }
+        let hidden =
+            self.cave
+                .hides_sections(self.camera, self.generation, &self.known, low, high);
+        self.last.set(Some((low, high, hidden)));
+        hidden
     }
 }
 
