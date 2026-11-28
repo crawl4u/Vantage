@@ -243,6 +243,8 @@ fn draw_layers<'w>(
             stars: false,
             skybox: true,
             layer_blend: crate::pack_skybox::blend_code(layer.schedule.blend),
+            // The layers' pipelines are the plain ones; only the stock sky stands in for the scene clear.
+            opaque_alpha: false,
             ..key
         };
         if let Some(pipeline) = gpu
