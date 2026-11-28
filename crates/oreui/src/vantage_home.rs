@@ -317,7 +317,7 @@ fn draw_screen(canvas: &mut Canvas<'_>, view: &MenuView, size: [f32; 2], layout:
     if square(canvas, view, layout.api, Art::Cube, api, s, false)? {
         tips.push((layout.api, "Mod API".to_owned(), true));
     }
-    if layout.sides && view.feeds.account_menu_open {
+    if layout.sides {
         account_menu(canvas, view, layout, size)?;
     }
     for (b, name, above) in tips {
@@ -427,16 +427,44 @@ fn account(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Result<
     Ok(Some(CharacterPreview { control: layout.character_control, clip: stage }))
 }
 
-/// The account list under the account button: every saved account with the active one ticked, and a row to add one.
-/// A press anywhere else folds it back up.
+/// The account list under the account button: every saved account with the active one ticked, and a row to add one. It
+/// slides down out of the button and back up into it, and a press anywhere else folds it back up.
 fn account_menu(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout, size: [f32; 2]) -> Result<(), PaintError> {
     let s = layout.scale;
-    canvas.pointer_hit(MenuAction::ToggleAccountMenu, [0.0, 0.0, size[0], size[1]])?;
+    let toggle = MenuAction::ToggleAccountMenu;
+    let state = canvas.interaction(view, Some(toggle));
+    let wanted = view.feeds.account_menu_open;
+    let open = canvas.feedback(state, true, wanted, crate::motion::Kind::Slide).selected.clamp(0.0, 1.0);
+    if open <= 0.005 {
+        return Ok(());
+    }
+    if wanted {
+        canvas.pointer_hit(toggle, [0.0, 0.0, size[0], size[1]])?;
+    }
     let anchor = layout.account;
     let rows = view.feeds.accounts.len() + 1;
     let row_h = 38.0 * s;
-    let panel = [anchor[0], anchor[3] + 6.0 * s, anchor[2], anchor[3] + 6.0 * s + rows as f32 * row_h + 10.0 * s];
-    rounded::fill(canvas, panel, RADIUS * s, [12, 13, 22, 244])?;
+    let height = rows as f32 * row_h + 10.0 * s;
+    let top = anchor[3] + 6.0 * s;
+    let panel = [anchor[0], top, anchor[2], top + height];
+    // A window as wide as the list reveals it from the top while it travels down out of the button.
+    let window = [panel[0] - 6.0 * s, top, panel[2] + 6.0 * s, top + (height + 8.0 * s) * open];
+    let slide = -(1.0 - open) * (height + 10.0 * s);
+    let faded = canvas.alpha;
+    canvas.alpha *= (open * 1.6).min(1.0);
+    let scope = canvas.begin_clip(window)?;
+    let result = account_rows(canvas, view, panel, slide, row_h, wanted && open > 0.6);
+    canvas.end_clip(scope);
+    canvas.alpha = faded;
+    result
+}
+
+/// The account list's panel and rows, shifted down by `slide` pixels; they take presses only while `live`.
+fn account_rows(canvas: &mut Canvas<'_>, view: &MenuView, panel: Bounds, slide: f32, row_h: f32, live: bool) -> Result<(), PaintError> {
+    let s = row_h / 38.0;
+    let panel = [panel[0], panel[1] + slide, panel[2], panel[3] + slide];
+    // Transparent black, as the mod menu's panels are: dark glass that lets the blurred background through.
+    rounded::fill_fade(canvas, panel, RADIUS * s, [8, 8, 12, 232], [8, 8, 12, 208])?;
     rounded::ring_fade(canvas, panel, RADIUS * s, EDGE_WIDTH * s, EDGE, 1.0, 0.4)?;
     let style = text(canvas, 13.5, s);
     let mut entries: Vec<(String, Art, MenuAction, bool)> = view
@@ -454,14 +482,16 @@ fn account_menu(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout, size:
         let y = panel[1] + 5.0 * s + n as f32 * row_h;
         let row = [panel[0] + 5.0 * s, y, panel[2] - 5.0 * s, y + row_h - 2.0 * s];
         let state = canvas.interaction(view, Some(action));
-        let lit = state.hovered || state.focused;
+        let lit = live && (state.hovered || state.focused);
         if lit {
             rounded::fill_fade(canvas, row, RADIUS * s * 0.8, LIFT_TOP, LIFT_BOTTOM)?;
         }
         let slot = [row[0] + 8.0 * s, row[1], row[0] + 28.0 * s, row[3]];
         rounded::icon(canvas, art, centred(slot, 16.0 * s), if active || lit { TEXT } else { MUTED })?;
         canvas.text_line(&label, [row[0] + 36.0 * s, row[1] + 9.0 * s], row[2] - row[0] - 44.0 * s, style, TEXT)?;
-        canvas.hit(action, row)?;
+        if live {
+            canvas.hit(action, row)?;
+        }
     }
     Ok(())
 }
