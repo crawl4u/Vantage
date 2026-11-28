@@ -344,7 +344,9 @@ fn quickplay(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Resul
     let left = (head[0] + head[2] - (icon + gap + width)) / 2.0;
     rounded::icon(canvas, Art::ArrowIn, centred([left, head[1], left + icon, head[3]], icon), TEXT)?;
     canvas.text_centred("Quickplay", [left + icon + gap, head[1], left + icon + gap + width + 1.0, head[3]], style, TEXT, false)?;
-    rounded::icon(canvas, Art::Down, centred([head[2] - 28.0 * s, head[1], head[2] - 10.0 * s, head[3]], 11.0 * s), MUTED)?;
+    // The chevron points down while the list is folded and up while it is open, turning as the list moves.
+    let turn = std::f32::consts::FRAC_PI_2 * (1.0 - 2.0 * open);
+    rounded::icon_turned(canvas, Art::ChevronRight, centred([head[2] - 30.0 * s, head[1], head[2] - 10.0 * s, head[3]], 13.0 * s), TEXT, turn)?;
     canvas.hit(toggle, head)?;
     if open <= 0.005 {
         return Ok(());
@@ -415,7 +417,8 @@ fn account(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Result<
     button(canvas, view, layout.account, Art::User, &label, Some(action), s)?;
     if action == MenuAction::ToggleAccountMenu {
         let b = layout.account;
-        rounded::icon(canvas, Art::Down, centred([b[2] - 30.0 * s, b[1], b[2] - 10.0 * s, b[3]], 11.0 * s), MUTED)?;
+        let turn = if view.feeds.account_menu_open { -std::f32::consts::FRAC_PI_2 } else { std::f32::consts::FRAC_PI_2 };
+        rounded::icon_turned(canvas, Art::ChevronRight, centred([b[2] - 30.0 * s, b[1], b[2] - 10.0 * s, b[3]], 13.0 * s), TEXT, turn)?;
     }
     let go = |screen| Some(MenuAction::Navigate(screen));
     button(canvas, view, layout.side[0], Art::Chat, "Social", go(MenuScreen::Friends), s * 0.9)?;

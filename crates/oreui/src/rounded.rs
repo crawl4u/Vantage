@@ -102,10 +102,24 @@ pub(crate) fn mark_flat(canvas: &mut Canvas<'_>, b: Bounds, flat: [u8; 4]) -> Re
 
 /// Draws the converted icon `art` over the square `b`, in `tint`.
 pub(crate) fn icon(canvas: &mut Canvas<'_>, art: Art, b: Bounds, tint: [u8; 4]) -> Result<(), PaintError> {
+    icon_turned(canvas, art, b, tint, 0.0)
+}
+
+/// Draws the icon turned `radians` clockwise about its middle: a chevron pointing right turned a quarter turn points
+/// down, and the other way up.
+pub(crate) fn icon_turned(canvas: &mut Canvas<'_>, art: Art, b: Bounds, tint: [u8; 4], radians: f32) -> Result<(), PaintError> {
     let (scale, x, y) = ((b[2] - b[0]) / GRID, b[0], b[1]);
+    let (sin, cos) = radians.sin_cos();
+    let turn = |p: &[f32; 2]| {
+        let (dx, dy) = (p[0] - GRID / 2.0, p[1] - GRID / 2.0);
+        [GRID / 2.0 + dx * cos - dy * sin, GRID / 2.0 + dx * sin + dy * cos]
+    };
     let mut mesh = Mesh::default();
     for shape in art.shapes() {
-        let rings: Vec<Vec<[f32; 2]>> = shape.iter().map(|ring| ring.iter().map(|p| [x + p[0] * scale, y + p[1] * scale]).collect()).collect();
+        let rings: Vec<Vec<[f32; 2]>> = shape
+            .iter()
+            .map(|ring| ring.iter().map(|p| turn(p)).map(|p| [x + p[0] * scale, y + p[1] * scale]).collect())
+            .collect();
         mesh.append(tess::path_fill_smooth(&rings, color(tint)));
     }
     place(canvas, &mesh)
