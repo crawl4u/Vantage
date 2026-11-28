@@ -471,6 +471,8 @@ struct AtmospherePipelineKey {
     skybox: bool,
     /// A Java layer's blend code (see [`crate::pack_skybox::blend_code`]); zero for the Bedrock cube.
     layer_blend: u8,
+    /// The stock sky also writes its opaque alpha, so it can stand in for the scene clear.
+    opaque_alpha: bool,
 }
 
 /// The blend state of a Java sky layer, after OptiFine's blend modes.
@@ -530,7 +532,11 @@ impl Specializer<RenderPipeline> for AtmospherePipelineSpecializer {
         } else {
             None
         };
-        target.write_mask = ColorWrites::RED | ColorWrites::GREEN | ColorWrites::BLUE;
+        target.write_mask = if key.opaque_alpha && !key.stars && !key.skybox {
+            ColorWrites::ALL
+        } else {
+            ColorWrites::RED | ColorWrites::GREEN | ColorWrites::BLUE
+        };
         if key.skybox {
             descriptor.depth_stencil.as_mut().unwrap().depth_compare =
                 Some(CompareFunction::Greater);
@@ -555,7 +561,7 @@ impl crate::pipeline_warmup::PrewarmPipelines for AtmospherePipeline {
         view: crate::pipeline_warmup::WarmView,
         ids: &mut crate::pipeline_warmup::WarmupIds,
     ) -> Result<(), BevyError> {
-        for (stars, skybox) in [(false, false), (true, false), (false, true)] {
+        for (stars, skybox, opaque_alpha) in SKY_VARIANTS {
             ids.push(self.variants.specialize(
                 cache,
                 AtmospherePipelineKey {
@@ -564,6 +570,7 @@ impl crate::pipeline_warmup::PrewarmPipelines for AtmospherePipeline {
                     stars,
                     skybox,
                     layer_blend: 0,
+                    opaque_alpha,
                 },
             )?);
         }
@@ -715,6 +722,14 @@ fn prepare_atmosphere_bind_group(
     gpu.bound_asset_identity = Some(asset_identity);
 }
 
+/// Stars, pack skybox and opaque-alpha flags of every sky pipeline a view draws with.
+const SKY_VARIANTS: [(bool, bool, bool); 4] = [
+    (false, false, false),
+    (false, false, true),
+    (true, false, false),
+    (false, true, false),
+];
+
 /// Prepares only the current views' sky pipelines for the ordered sky pass.
 fn queue_atmosphere(
     pipeline_cache: Res<PipelineCache>,
@@ -724,13 +739,14 @@ fn queue_atmosphere(
 ) {
     gpu.pipelines.clear();
     for (view, msaa) in &views {
-        for (stars, skybox) in [(false, false), (true, false), (false, true)] {
+        for (stars, skybox, opaque_alpha) in SKY_VARIANTS {
             let key = AtmospherePipelineKey {
                 msaa: *msaa,
                 hdr: view.hdr,
                 stars,
                 skybox,
                 layer_blend: 0,
+                opaque_alpha,
             };
             if let Ok(id) = pipeline.variants.specialize(&pipeline_cache, key) {
                 gpu.pipelines.insert(key, id);
@@ -748,6 +764,7 @@ fn queue_atmosphere(
                 stars: false,
                 skybox: true,
                 layer_blend,
+                opaque_alpha: false,
             };
             if !gpu.pipelines.contains_key(&key)
                 && let Ok(id) = pipeline.variants.specialize(&pipeline_cache, key)
@@ -766,6 +783,10 @@ mod tests;
 #[cfg(test)]
 #[path = "atmosphere_render/sky_pass_tests.rs"]
 mod sky_pass_tests;
+
+#[cfg(test)]
+#[path = "scene_target/clear_tests.rs"]
+mod scene_clear_tests;
 
 #[cfg(test)]
 #[path = "atmosphere_pipeline_tests.rs"]

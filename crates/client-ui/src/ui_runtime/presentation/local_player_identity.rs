@@ -46,14 +46,16 @@ struct Source {
 
 impl LocalPlayerIdentity {
     /// Re-extracts on profile, skin, actor or session changes, and drops absent identities.
-    fn observe(&mut self, source: Option<Source>) {
+    /// Whether the source changed.
+    fn observe(&mut self, source: Option<Source>) -> bool {
         if self.source == source {
-            return;
+            return false;
         }
         self.portrait = source
             .as_ref()
             .and_then(|source| render_model::actor::skin_portrait::extract(&source.skin));
         self.source = source;
+        true
     }
 
     /// Discards a profile captured for an earlier session before any panel paints.
@@ -79,11 +81,13 @@ impl LocalPlayerIdentity {
 impl UiPresentationRuntime {
     /// Captures only the current world's admitted local profile. Missing or unsupported
     /// skins clear the old identity; launcher sample/default skins are never substituted.
+    /// Whether the identity changed.
     pub(super) fn capture_local_player_identity(
         &mut self,
         local: Option<client_world::ui_read::LocalPlayerUi<'_>>,
         session: u64,
-    ) {
+    ) -> bool {
+        let mut changed = false;
         // Mods granted account access read who is signed in; the host is told when it changes.
         let account = local.as_ref().and_then(|local| local.profile()).filter(|p| !p.username.trim().is_empty()).map(|p| (Arc::clone(&p.username), Arc::clone(&p.xuid)));
         if account != self.local_player_identity.reported {
@@ -94,12 +98,17 @@ impl UiPresentationRuntime {
                 access_token: None,
             }));
             self.local_player_identity.reported = account;
+            changed = true;
         }
-        self.local_player_identity.menu_name = local
+        let menu_name = local
             .as_ref()
             .and_then(|local| local.profile())
             .map(|profile| Arc::clone(&profile.username))
             .filter(|name| !name.trim().is_empty());
+        if menu_name != self.local_player_identity.menu_name {
+            self.local_player_identity.menu_name = menu_name;
+            changed = true;
+        }
         let source = local.and_then(|local| {
             let actor = local.runtime_id();
             let profile = local.profile()?;
@@ -116,7 +125,7 @@ impl UiPresentationRuntime {
                 skin: skin.clone(),
             })
         });
-        self.local_player_identity.observe(source);
+        self.local_player_identity.observe(source) | changed
     }
 
     /// Installs the current portrait in whichever atlas owns this frame's engine, then

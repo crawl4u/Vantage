@@ -23,6 +23,7 @@ fn atmosphere_pipeline_specializes_msaa_and_keeps_reversed_z_without_depth_write
                             stars,
                             skybox,
                             layer_blend: 0,
+                            opaque_alpha: false,
                         },
                     )
                     .unwrap();

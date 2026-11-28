@@ -419,13 +419,18 @@ pub(super) fn session(gameplay: &super::gameplay::GameplayContext<'_>) -> Drawin
     }
 }
 /// Supports a packet-only configuration without introducing an empty component host.
+/// Publishes packet drawing without a mod runtime and returns whether the scene's published
+/// content changed: its overlay buffers or personal output. Callers mark the scene changed only
+/// then, so steady frames extract nothing.
 pub(super) fn publish_alone(
     scene: &mut render_scene::ModRenderScene,
     drawing: &Drawing,
     native: Option<&super::vantage::NativeRenderOutput>,
-) {
+) -> bool {
+    let overlays = super::render::overlay_buffers(scene);
     drawing.publish_blocks(scene);
-    match native {
+    let overlays_changed = super::render::overlay_buffers(scene) != overlays;
+    let changed = match native {
         // Native Vantage has no primitives of its own: its retained drawings and masks ride on the packet output,
         // and its post passes (the screen effects) join the passes it has none of.
         Some(native) if !native.output.retained.is_empty() || !native.output.masks.is_empty() || !native.output.passes.is_empty() => {
@@ -439,10 +444,11 @@ pub(super) fn publish_alone(
                 .chain(native.output.masks.iter())
                 .cloned()
                 .collect();
-            scene.apply_if_changed(&combined);
+            scene.apply_if_changed(&combined)
         }
         _ => scene.apply_if_changed(&drawing.output),
-    }
+    };
+    changed || overlays_changed
 }
 
 #[cfg(test)]
@@ -548,7 +554,10 @@ mod tests {
                 .any(|layer| Arc::ptr_eq(layer, &server))
         );
         let generation = scene.generation();
-        publish_alone(&mut scene, &drawing, None);
+        assert!(
+            !publish_alone(&mut scene, &drawing, None),
+            "an unchanged drawing republishes nothing"
+        );
         assert_eq!(scene.generation(), generation);
     }
 
@@ -568,7 +577,10 @@ mod tests {
         publish_alone(&mut scene, &drawing, None);
         assert!(!scene.retained.is_empty());
         let generation = scene.generation();
-        publish_alone(&mut scene, &drawing, None);
+        assert!(
+            !publish_alone(&mut scene, &drawing, None),
+            "an unchanged drawing republishes nothing"
+        );
         assert_eq!(scene.generation(), generation);
     }
 }
