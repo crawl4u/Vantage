@@ -336,7 +336,7 @@ fn quickplay(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Resul
     let toggle = MenuAction::ToggleQuickplay;
     let state = canvas.interaction(view, Some(toggle));
     // How far the list is unfolded, easing between 0 (folded) and 1 (open) when the heading is pressed.
-    let open = canvas.feedback(state, true, !view.feeds.quickplay_collapsed, crate::motion::Kind::Disclosure).selected.clamp(0.0, 1.0);
+    let open = canvas.feedback(state, true, !view.feeds.quickplay_collapsed, crate::motion::Kind::Slide).selected.clamp(0.0, 1.0);
     plate(canvas, head, s, state.hovered || state.focused, None)?;
     let style = text(canvas, 14.0, s);
     let width = canvas.measure("Quickplay", style)?;
@@ -346,14 +346,19 @@ fn quickplay(canvas: &mut Canvas<'_>, view: &MenuView, layout: &Layout) -> Resul
     canvas.text_centred("Quickplay", [left + icon + gap, head[1], left + icon + gap + width + 1.0, head[3]], style, TEXT, false)?;
     rounded::icon(canvas, Art::Down, centred([head[2] - 28.0 * s, head[1], head[2] - 10.0 * s, head[3]], 11.0 * s), MUTED)?;
     canvas.hit(toggle, head)?;
-    if open <= 0.01 {
+    if open <= 0.005 {
         return Ok(());
     }
-    // The rows fade in as they slide down from under the heading, and cannot be pressed until they are mostly there.
-    let slide = (1.0 - open) * -14.0 * s;
+    // The rows slide down out of the heading as the list opens and back up into it as it shuts: a window as wide as the
+    // list and as tall as the unfolded part reveals them, and they travel behind its top edge.
+    let list = 3.0 * ROW * s;
+    let window = [b[0] - 3.0 * s, head[3] + 2.0 * s, b[2] + 3.0 * s, head[3] + 2.0 * s + (list + 6.0 * s) * open];
+    let slide = -(1.0 - open) * (list + 10.0 * s);
     let faded = canvas.alpha;
-    canvas.alpha *= open;
+    canvas.alpha *= (open * 1.6).min(1.0);
+    let scope = canvas.begin_clip(window)?;
     let result = quickplay_rows(canvas, view, layout, slide, open > 0.6);
+    canvas.end_clip(scope);
     canvas.alpha = faded;
     result
 }

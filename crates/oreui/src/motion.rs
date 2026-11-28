@@ -12,6 +12,8 @@ const PRESS_SECONDS: f64 = 0.045;
 const RELEASE_SECONDS: f64 = 0.080;
 const ENTRANCE_SECONDS: f64 = 0.120;
 const DISCLOSURE_SECONDS: f64 = 0.160;
+/// A list that slides open or shut under its heading takes a little longer, so the motion reads.
+const SLIDE_SECONDS: f64 = 0.300;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Surface {
@@ -41,6 +43,8 @@ pub(super) enum Kind {
     Thumb,
     Radio,
     Disclosure,
+    /// A disclosure that slides content in and out, with a longer timeline.
+    Slide,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -211,14 +215,14 @@ impl Motion {
         });
         let index = match index {
             Some(index) => index,
-            None if values == [0.0; 4] && kind != Kind::Disclosure => return target,
+            None if values == [0.0; 4] && !matches!(kind, Kind::Disclosure | Kind::Slide) => return target,
             None => {
                 self.controls.push(Control {
                     surface,
                     action,
                     kind,
                     channels: std::array::from_fn(|index| {
-                        Tween::at(if self.primed && kind != Kind::Disclosure {
+                        Tween::at(if self.primed && !matches!(kind, Kind::Disclosure | Kind::Slide) {
                             0.0
                         } else {
                             values[index]
@@ -234,6 +238,7 @@ impl Motion {
         let sampled: [f32; 4] = std::array::from_fn(|index| {
             let duration = match index {
                 3 if kind == Kind::Disclosure => DISCLOSURE_SECONDS,
+                3 if kind == Kind::Slide => SLIDE_SECONDS,
                 1 if values[index] > 0.0 => PRESS_SECONDS,
                 1 => RELEASE_SECONDS,
                 _ if kind == Kind::Surface || kind == Kind::Disclosure => SURFACE_HIGHLIGHT_SECONDS,
@@ -281,7 +286,7 @@ impl Motion {
         self.primed = true;
         self.controls.retain_mut(|control| {
             std::mem::take(&mut control.touched)
-                && (control.kind == Kind::Disclosure
+                && (matches!(control.kind, Kind::Disclosure | Kind::Slide)
                     || control
                         .channels
                         .iter()
