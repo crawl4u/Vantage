@@ -53,6 +53,12 @@ pub(super) const STATES: &[State] = &[
         fixture: || java_settings(JavaSettingsView::Page, SettingSection::Sound),
     },
     State {
+        name: "java-realms",
+        size: SIZE,
+        gui_scale: GUI_SCALE,
+        fixture: java_realms,
+    },
+    State {
         name: "java-servers",
         size: SIZE,
         gui_scale: GUI_SCALE,
@@ -532,6 +538,34 @@ fn java_servers() -> Fixture {
         launcher::menu::PingInfo::default(),
     );
     view.feeds.select_saved(0);
+    let options = Arc::make_mut(&mut view.settings_options);
+    assert!(options.set(SettingId::MenuStyle.index(), MenuStyle::Java.value()));
+    Fixture::Menu(Box::new(view))
+}
+
+/// The Realms list in the Java style: one expired Realm, one joined and one owned and open.
+fn java_realms() -> Fixture {
+    let mut view = MenuView::new(true, "Player".into());
+    view.screen = MenuScreen::Social;
+    view.auth_state = AuthState::Authenticated;
+    let realm = |name: &str, state: &str, expired: bool, member: bool, owner: &str| launcher::menu::MenuRealmCard {
+        name: name.to_owned(),
+        state: state.to_owned(),
+        target: String::new(),
+        address: String::new(),
+        owner: owner.to_owned(),
+        online_players: 2,
+        max_players: 10,
+        days_left: if expired { 0 } else { 20 },
+        expired,
+        member,
+    };
+    view.realms.replace(vec![
+        realm("Manic Disney Land", "open", true, false, ""),
+        realm("The ClubHouse", "open", false, true, "MickyMouse"),
+        realm("Survival Together", "open", false, false, ""),
+    ]);
+    view.feeds.selected_realm = Some(1);
     let options = Arc::make_mut(&mut view.settings_options);
     assert!(options.set(SettingId::MenuStyle.index(), MenuStyle::Java.value()));
     Fixture::Menu(Box::new(view))
