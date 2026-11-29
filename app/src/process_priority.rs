@@ -13,6 +13,15 @@ pub(crate) enum PriorityClass {
     High,
 }
 
+/// Setting this to `normal` keeps the process at normal priority.
+const OVERRIDE_ENV: &str = "CINNABAR_PROCESS_PRIORITY";
+
+/// Whether the environment turns the boost off.
+fn boost_disabled() -> bool {
+    static DISABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DISABLED.get_or_init(|| env_compat::var(OVERRIDE_ENV).is_ok_and(|value| value == "normal"))
+}
+
 /// The class a window with this focus state runs under.
 pub(crate) const fn wanted(focused: bool) -> PriorityClass {
     if focused {
@@ -30,7 +39,11 @@ pub(crate) fn follow_focus(focused: bool) {
         use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
         // `u8::MAX` until the first change, so the first focus event always applies.
         static APPLIED: AtomicU8 = AtomicU8::new(u8::MAX);
-        let class = wanted(focused);
+        let class = if boost_disabled() {
+            PriorityClass::Normal
+        } else {
+            wanted(focused)
+        };
         if APPLIED.swap(class as u8, Relaxed) != class as u8 && !set_process_class(class) {
             bevy::log::debug!(?class, "the process priority class was not changed");
         }
