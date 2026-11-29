@@ -62,6 +62,7 @@ fn track_focus(
     focus.begin_frame(window.focused);
     for event in focused.read().filter(|event| event.window == entity) {
         focus.focus_changed(event.focused);
+        crate::process_priority::follow_focus(event.focused);
     }
     for event in occluded.read().filter(|event| event.window == entity) {
         focus.occlusion_changed(event.occluded);
