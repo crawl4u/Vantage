@@ -8,6 +8,14 @@ use crate::menu::Value;
 
 /// The colours an effect can take, by name.
 pub const COLOUR_NAMES: [&str; 8] = ["Sky", "White", "Grey", "Black", "Red", "Orange", "Green", "Purple"];
+/// The colour at `index` of [`COLOUR_NAMES`], as red, green and blue from 0 to 1.
+#[must_use]
+pub fn colour_rgb(index: usize) -> [f32; 3] {
+    COLOURS[index.min(COLOURS.len() - 1)]
+}
+
+/// How the Tab List opens: while its key is held, or flipped on each press.
+pub const TAB_MODES: [&str; 2] = ["Held", "Toggle"];
 const COLOURS: [[f32; 3]; 8] = [[0.55, 0.70, 0.92], [1.0, 1.0, 1.0], [0.55, 0.55, 0.58], [0.0, 0.0, 0.0], [0.85, 0.12, 0.10], [0.95, 0.5, 0.1], [0.2, 0.7, 0.3], [0.55, 0.25, 0.85]];
 
 /// How an option is edited.
@@ -33,7 +41,7 @@ const fn slider(min: f64, max: f64, step: f64) -> Kind {
 }
 
 /// Every option, in page order.
-pub const CONTROLS: [Control; 34] = [
+pub const CONTROLS: [Control; 45] = [
     Control { id: "fx_fog_on", label: "Fog", help: "Fades the distance into a colour of your choice.", section: "Fog", kind: Kind::Toggle },
     Control { id: "fx_fog_start", label: "Starts at", help: "Blocks from you where the fog begins.", section: "Fog", kind: slider(0.0, 200.0, 2.0) },
     Control { id: "fx_fog_end", label: "Full at", help: "Blocks from you where the fog is as thick as it gets.", section: "Fog", kind: slider(8.0, 400.0, 4.0) },
@@ -65,9 +73,20 @@ pub const CONTROLS: [Control; 34] = [
     Control { id: "fx_nick_on", label: "Nick hider", help: "Hides the names floating over players.", section: "Nick hider", kind: Kind::Toggle },
     Control { id: "fx_nick_self", label: "Hide my own name", help: "Hides your own nametag, even where the game would show it.", section: "Nick hider", kind: Kind::Toggle },
     Control { id: "fx_nick_others", label: "Hide other players' names", help: "Hides every other player's nametag.", section: "Nick hider", kind: Kind::Toggle },
-    Control { id: "fx_tab_on", label: "Tab editor", help: "Adds details after players' names in the player list.", section: "Tab editor", kind: Kind::Toggle },
-    Control { id: "fx_tab_health", label: "Show health", help: "Adds each nearby player's health.", section: "Tab editor", kind: Kind::Toggle },
-    Control { id: "fx_tab_distance", label: "Show distance", help: "Adds how many blocks away each nearby player is.", section: "Tab editor", kind: Kind::Toggle },
+    Control { id: "fx_tab_on", label: "Tab list", help: "Draws the player list itself, in place of the game's.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_mode", label: "Mode", help: "Held shows the list while its key is down; Toggle flips it open and shut on each press.", section: "Tab list", kind: Kind::Choice },
+    Control { id: "fx_tab_limit", label: "Player limit", help: "How many players the list shows.", section: "Tab list", kind: slider(4.0, 80.0, 1.0) },
+    Control { id: "fx_tab_anim", label: "Animation", help: "Slides the list open and shut instead of snapping.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_anim_ms", label: "Animation time (ms)", help: "How long the slide takes.", section: "Tab list", kind: slider(0.0, 1000.0, 25.0) },
+    Control { id: "fx_tab_shadow", label: "Text shadow", help: "Draws a shadow behind the names.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_self_top", label: "Show me at the top", help: "Puts your own name first in the list.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_ping", label: "Show my ping", help: "Shows your own ping after your name. The game gives no one else's.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_health", label: "Show health", help: "Adds each nearby player's health.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_distance", label: "Show distance", help: "Adds how many blocks away each nearby player is.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_widget_opacity", label: "Row opacity (%)", help: "How solid the strip behind each name is.", section: "Tab list", kind: slider(0.0, 100.0, 1.0) },
+    Control { id: "fx_tab_widget_color", label: "Row colour", help: "", section: "Tab list", kind: Kind::Choice },
+    Control { id: "fx_tab_body_opacity", label: "Background opacity (%)", help: "How solid the box behind the whole list is.", section: "Tab list", kind: slider(0.0, 100.0, 1.0) },
+    Control { id: "fx_tab_body_color", label: "Background colour", help: "", section: "Tab list", kind: Kind::Choice },
 ];
 
 /// The screen effects' settings.
@@ -105,11 +124,25 @@ pub struct EffectSettings {
     pub tab_on: bool,
     pub tab_health: bool,
     pub tab_distance: bool,
+    /// Index into [`TAB_MODES`].
+    pub tab_mode: usize,
+    /// How many players the Tab List shows, 4 to 80.
+    pub tab_limit: f32,
+    pub tab_anim: bool,
+    /// Milliseconds the open and shut slide takes.
+    pub tab_anim_ms: f32,
+    pub tab_shadow: bool,
+    pub tab_self_top: bool,
+    pub tab_ping: bool,
+    pub tab_widget_opacity: f32,
+    pub tab_widget_colour: usize,
+    pub tab_body_opacity: f32,
+    pub tab_body_colour: usize,
 }
 
 impl Default for EffectSettings {
     fn default() -> Self {
-        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 115.0, grade_contrast: 105.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5], nick_on: false, nick_self: true, nick_others: false, tab_on: false, tab_health: true, tab_distance: true }
+        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 115.0, grade_contrast: 105.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5], nick_on: false, nick_self: true, nick_others: false, tab_on: false, tab_health: true, tab_distance: true, tab_mode: 0, tab_limit: 80.0, tab_anim: true, tab_anim_ms: 400.0, tab_shadow: true, tab_self_top: false, tab_ping: true, tab_widget_opacity: 12.0, tab_widget_colour: 1, tab_body_opacity: 0.0, tab_body_colour: 3 }
     }
 }
 
@@ -142,7 +175,14 @@ impl EffectSettings {
             (Kind::Toggle, "fx_tab_on") => Value::Toggle(self.tab_on),
             (Kind::Toggle, "fx_tab_health") => Value::Toggle(self.tab_health),
             (Kind::Toggle, "fx_tab_distance") => Value::Toggle(self.tab_distance),
+            (Kind::Toggle, "fx_tab_anim") => Value::Toggle(self.tab_anim),
+            (Kind::Toggle, "fx_tab_shadow") => Value::Toggle(self.tab_shadow),
+            (Kind::Toggle, "fx_tab_self_top") => Value::Toggle(self.tab_self_top),
+            (Kind::Toggle, "fx_tab_ping") => Value::Toggle(self.tab_ping),
             (Kind::Toggle, _) => Value::Toggle(self.blur_on),
+            (Kind::Choice, "fx_tab_mode") => Value::Choice(self.tab_mode, &TAB_MODES),
+            (Kind::Choice, "fx_tab_widget_color") => Value::Choice(self.tab_widget_colour, &COLOUR_NAMES),
+            (Kind::Choice, "fx_tab_body_color") => Value::Choice(self.tab_body_colour, &COLOUR_NAMES),
             (Kind::Choice, "fx_fog_color") => Value::Choice(self.fog_colour, &COLOUR_NAMES),
             (Kind::Choice, "fx_vig_color") => Value::Choice(self.vig_colour, &COLOUR_NAMES),
             (Kind::Choice, "fx_sky_top") => Value::Choice(self.sky_top, &COLOUR_NAMES),
@@ -160,6 +200,10 @@ impl EffectSettings {
                     "fx_grade_contrast" => self.grade_contrast,
                     "fx_grade_bright" => self.grade_bright,
                     "fx_sky_strength" => self.sky_strength,
+                    "fx_tab_limit" => self.tab_limit,
+                    "fx_tab_anim_ms" => self.tab_anim_ms,
+                    "fx_tab_widget_opacity" => self.tab_widget_opacity,
+                    "fx_tab_body_opacity" => self.tab_body_opacity,
                     _ => self.blur_strength,
                 };
                 Value::Slider(f64::from(current), min, max, step)
@@ -208,6 +252,17 @@ impl EffectSettings {
             "fx_tab_on" => self.tab_on = on,
             "fx_tab_health" => self.tab_health = on,
             "fx_tab_distance" => self.tab_distance = on,
+            "fx_tab_mode" => self.tab_mode = (if value.is_finite() { value.max(0.0) as usize } else { 0 }).min(TAB_MODES.len() - 1),
+            "fx_tab_limit" => self.tab_limit = number(min, max).round(),
+            "fx_tab_anim" => self.tab_anim = on,
+            "fx_tab_anim_ms" => self.tab_anim_ms = number(min, max),
+            "fx_tab_shadow" => self.tab_shadow = on,
+            "fx_tab_self_top" => self.tab_self_top = on,
+            "fx_tab_ping" => self.tab_ping = on,
+            "fx_tab_widget_opacity" => self.tab_widget_opacity = number(min, max),
+            "fx_tab_widget_color" => self.tab_widget_colour = index,
+            "fx_tab_body_opacity" => self.tab_body_opacity = number(min, max),
+            "fx_tab_body_color" => self.tab_body_colour = index,
             "fx_sky_strength" => self.sky_strength = number(min, max),
             "fx_sky_top" => self.sky_top = index,
             "fx_sky_bottom" => self.sky_bottom = index,
@@ -512,8 +567,27 @@ mod reset_tests {
         let mut s = d.clone();
         s.set("fx_tab_on", 1.0);
         s.set("fx_tab_health", 0.0);
-        s.reset_section("Tab editor");
+        s.reset_section("Tab list");
         assert!(s.tab_on && s.tab_health, "a reset restores the options, not the switch");
+    }
+
+    #[test]
+    fn the_tab_list_options_set_clamp_and_reset() {
+        let d = EffectSettings::default();
+        assert_eq!((d.tab_mode, d.tab_limit, d.tab_anim, d.tab_anim_ms), (0, 80.0, true, 400.0), "OneClient's defaults");
+        let mut s = d.clone();
+        s.set("fx_tab_mode", 1.0);
+        s.set("fx_tab_limit", 500.0);
+        s.set("fx_tab_anim_ms", -5.0);
+        s.set("fx_tab_widget_color", 99.0);
+        assert_eq!(s.tab_mode, 1);
+        assert_eq!((s.tab_limit, s.tab_anim_ms), (80.0, 0.0), "values stay inside their slider's range");
+        assert_eq!(s.tab_widget_colour, COLOUR_NAMES.len() - 1);
+        s.set("fx_tab_mode", 9.0);
+        assert_eq!(s.tab_mode, TAB_MODES.len() - 1, "a choice stays inside its list");
+        assert!(matches!(s.value("fx_tab_mode"), Some(Value::Choice(1, names)) if names == TAB_MODES));
+        s.reset_section("Tab list");
+        assert_eq!((s.tab_mode, s.tab_limit, s.tab_anim_ms, s.tab_widget_colour), (d.tab_mode, d.tab_limit, d.tab_anim_ms, d.tab_widget_colour));
     }
 
     #[test]

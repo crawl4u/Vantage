@@ -73,6 +73,12 @@ pub(super) const STATES: &[State] = &[
         fixture: hud_surface::gameplay,
     },
     State {
+        name: "vantage-tab-list",
+        size: SIZE,
+        gui_scale: GUI_SCALE,
+        fixture: hud_surface::vantage_tab_list,
+    },
+    State {
         name: "mod-hud-control-previews",
         size: SIZE,
         gui_scale: GUI_SCALE,

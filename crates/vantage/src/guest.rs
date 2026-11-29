@@ -484,9 +484,16 @@ struct State {
     /// What the gameplay mods last told the host, when, and whether the host refused.
     gameplay_sent: GameplayWanted,
     gameplay_at: f64,
-    /// Whether the Tab editor's player-list details are on the host, and when they were last refreshed.
-    tab_sent: bool,
+    /// The Tab List: whether it has taken the game's own list over, its slide, what follows each name (health and distance,
+    /// refreshed twice a second), when that was, the frame before this one's clock and what it shows now.
+    tab_active: bool,
+    tab_slide: crate::tab_list::Slide,
+    tab_details: std::collections::HashMap<String, String>,
     tab_at: f64,
+    tab_clock: f64,
+    tab_view: crate::tab_list::View,
+    /// What the Tab List's piece of the HUD document was last written from.
+    tab_doc_key: Option<u64>,
     gameplay_refused: bool,
     /// The mod's own toggle sprint / toggle sneak latches (they survive an inventory, unlike the host's).
     sprint_latch: bool,
@@ -1439,64 +1446,71 @@ impl State {
         }
     }
 
-    /// Tab editor: after each nearby player's name in the player list, their health and how far away they are, refreshed
-    /// twice a second; switching it off takes the details away again.
+    /// Tab List: takes the game's own player list over while it is on and works out what it shows: the players, what follows
+    /// each name (health and distance for the ones near, refreshed twice a second), your own ping and how far the slide is.
     #[inline(never)]
     fn sync_tab_roster(&mut self) {
-        let fx = &self.settings.effects;
-        let (on, health, distance) = (fx.tab_on && (fx.tab_health || fx.tab_distance), fx.tab_health, fx.tab_distance);
-        if !on {
-            if self.tab_sent {
-                self.tab_sent = false;
-                let _ = presentation::set_annotations(&[]);
+        use crate::tab_list::{Row, View};
+        let fx = self.settings.effects.clone();
+        if !fx.tab_on {
+            if self.tab_active {
+                self.tab_active = false;
+                crate::roster::hide_native_list(false);
+                self.tab_details.clear();
+                self.tab_view = View::default();
             }
             return;
         }
-        if self.clock - self.tab_at < 0.5 {
-            return;
+        self.tab_active = true;
+        crate::roster::hide_native_list(true);
+        if !(fx.tab_health || fx.tab_distance) {
+            self.tab_details.clear();
+        } else if self.clock - self.tab_at >= 0.5 {
+            self.tab_at = self.clock;
+            if let Ok(actors) = crate::hive_host::counted(|| player_state::read_actors_limited(48)) {
+                self.tab_details = actors
+                    .iter()
+                    .filter(|observed| observed.actor.player && observed.actor.runtime_id != 0)
+                    .map(|observed| {
+                        let actor = &observed.actor;
+                        let mut parts = Vec::new();
+                        if fx.tab_health {
+                            if let Some(points) = actor.health {
+                                parts.push(format!("{} HP", points.round() as i32));
+                            }
+                        }
+                        if fx.tab_distance {
+                            let d = [actor.position.0 as f64 - self.feet_exact[0], actor.position.1 as f64 - self.feet_exact[1], actor.position.2 as f64 - self.feet_exact[2]];
+                            parts.push(format!("{:.0}m", (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()));
+                        }
+                        (actor.name.clone(), parts.join(" "))
+                    })
+                    .collect();
+            }
         }
-        self.tab_at = self.clock;
-        let Ok(actors) = crate::hive_host::counted(|| player_state::read_actors_limited(48)) else { return };
-        let grey = render::Rgba { r: 0.72, g: 0.74, b: 0.82, a: 1.0 };
-        let annotations: Vec<presentation::Annotation> = actors
-            .iter()
-            .filter(|observed| observed.actor.player && observed.actor.runtime_id != 0)
-            .take(48)
-            .map(|observed| {
-                let actor = &observed.actor;
-                let mut spans = Vec::new();
-                if health {
-                    if let Some(points) = actor.health {
-                        let full = observed.max_health.unwrap_or(20.0).max(1.0);
-                        let mix = (points / full).clamp(0.0, 1.0);
-                        spans.push(presentation::TextSpan { text: format!("{} HP", points.round() as i32), color: render::Rgba { r: 1.0 - 0.6 * mix, g: 0.35 + 0.55 * mix, b: 0.35, a: 1.0 } });
+        let wanted = self.tab_slide.wanted(fx.tab_mode == 1, crate::roster::key_held());
+        let dt = (self.clock - self.tab_clock).clamp(0.0, 0.25);
+        self.tab_clock = self.clock;
+        let open = self.tab_slide.step(wanted, dt, fx.tab_anim_ms, fx.tab_anim);
+        let rows = if open == 0 {
+            Vec::new()
+        } else {
+            let players = crate::roster::rows();
+            crate::tab_list::pick(&players, fx.tab_self_top, fx.tab_limit as usize)
+                .into_iter()
+                .map(|index| {
+                    let player = &players[index];
+                    Row {
+                        name: player.name.clone(),
+                        detail: self.tab_details.get(&player.name).cloned().unwrap_or_default(),
+                        ping: if player.local && fx.tab_ping { self.ping } else { None },
                     }
-                }
-                if distance {
-                    let d = [actor.position.0 as f64 - self.feet_exact[0], actor.position.1 as f64 - self.feet_exact[1], actor.position.2 as f64 - self.feet_exact[2]];
-                    let blocks = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-                    spans.push(presentation::TextSpan { text: format!("{blocks:.0}m"), color: grey });
-                }
-                presentation::Annotation {
-                    runtime_id: actor.runtime_id,
-                    nametag: Vec::new(),
-                    nametag_position: presentation::AnnotationPosition::After,
-                    roster: spans,
-                    roster_position: presentation::AnnotationPosition::After,
-                }
-            })
-            .collect();
-        match presentation::set_annotations(&annotations) {
-            Ok(()) => self.tab_sent = true,
-            Err(error) => {
-                // Said once: the host refused the details (the players grant).
-                if self.tab_sent || !self.gameplay_refused {
-                    self.gameplay_refused = true;
-                    let clean: String = error.chars().filter(|c| !c.is_control()).take(80).collect();
-                    let _ = host_hud::local_message(&format!("Vantage: the host refused the tab editor: {clean}."));
-                }
-                self.tab_sent = false;
-            }
+                })
+                .collect()
+        };
+        let view = View { rows, open };
+        if view != self.tab_view {
+            self.tab_view = view;
         }
     }
 
@@ -1812,7 +1826,7 @@ impl State {
         } else {
             self.speed.clear();
         }
-        if self.settings.is_on(Element::Ping) && self.clock - self.ping_checked >= 1.0 {
+        if (self.settings.is_on(Element::Ping) || (self.settings.effects.tab_on && self.settings.effects.tab_ping)) && self.clock - self.ping_checked >= 1.0 {
             self.ping_checked = self.clock;
             self.ping = crate::hive_host::counted(|| player_state::read_ping()).ok().flatten();
         }
@@ -4852,6 +4866,7 @@ impl State {
         // The food in your hand, for Saturation's previews: they flash only while there is some.
         let eating = if hud::saturation_parts(&self.settings).eating() { saturation::food_value(&self.armor[4].item) } else { None };
         Views {
+            tab: self.tab_view.clone(),
             chroma: if self.settings.gameplay.any_chroma() { (self.clock * 30.0) as u32 } else { 0 },
             held: self.held,
             armor: if self.settings.is_on(Element::Armor) { self.armor.clone() } else { Default::default() },
@@ -5549,6 +5564,12 @@ impl State {
             if hud::set_potion(&view.potions, &self.settings) {
                 self.hud_shape = None;
             }
+        }
+        // The Tab List's piece of the document follows its layout: a new one is written when that changes.
+        let tab_key = hud::tab_document_key(&view, &self.settings);
+        if tab_key != self.tab_doc_key {
+            self.tab_doc_key = tab_key;
+            self.hud_shape = None;
         }
         let shape = (self.settings_revision, self.viewport, widths);
         let result = if self.hud_shape != Some(shape) {

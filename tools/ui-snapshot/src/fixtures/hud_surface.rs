@@ -195,3 +195,22 @@ pub(crate) fn camera(aspect: f32) -> [f32; 16] {
         0.,
     ]
 }
+
+/// Vantage's Tab List open over gameplay, as the mod writes it: forty-five players in three columns.
+pub(super) fn vantage_tab_list() -> Fixture {
+    use vantage::{config::Settings, hud, tab_list};
+    let mut settings = Settings::default();
+    settings.effects.tab_on = true;
+    settings.effects.tab_body_opacity = 45.0;
+    let names = ["Alex", "Steve", "Notch", "Dinnerbone", "jeb_", "Kai", "Mira", "Ravi", "Tomo", "Zed"];
+    let rows = (0..45)
+        .map(|n| tab_list::Row {
+            name: format!("{}{n}", names[n % names.len()]),
+            detail: if n % 4 == 0 { format!("{} HP {}m", 20 - n % 7, 3 + n) } else { String::new() },
+            ping: (n == 0).then_some(48),
+        })
+        .collect();
+    let view = hud::Views { tab: tab_list::View { rows, open: 100 }, ..Default::default() };
+    let json = hud::surface(&view, &settings, Some([640.0, 360.0]));
+    Fixture::HudSurface(Box::new(serde_json::from_str(&json).expect("the Tab List layer is a valid HUD surface")))
+}

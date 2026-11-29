@@ -264,6 +264,25 @@ pub(super) fn update(
     state.draw.begin();
     let container = super::drive::observed_container_screen(&player, &ui);
     let facts = gameplay.facts(native.controls.gameplay, cameras.single().ok(), None, None, None);
+    // The server's player list and whether its key is down go to Vantage's Tab List, which may take the game's own over.
+    {
+        let local_name = gameplay
+            .world
+            .as_ref()
+            .and_then(|world| world.stream.as_ref())
+            .and_then(|stream| {
+                let authority = stream.authority();
+                authority.actor_player_profile(authority.local_player_runtime_id()).map(|profile| profile.username.to_string())
+            });
+        let rows = ui
+            .session
+            .player_roster
+            .rows()
+            .iter()
+            .map(|row| vantage::roster::Row { name: row.name.to_string(), local: local_name.as_deref() == Some(&*row.name) })
+            .collect();
+        vantage::roster::publish(rows, ui.player_list_held());
+    }
     let mut frame = host::Frame {
         facts: &facts,
         native: &mut native,
@@ -308,6 +327,12 @@ pub(super) fn update(
         }
         vantage::Mod::frame();
     });
+    {
+        let hide = vantage::roster::native_list_hidden();
+        if presentation.mod_ui().native_player_list_hidden() != hide {
+            presentation.mod_ui_mut().set_native_player_list_hidden(hide);
+        }
+    }
     #[cfg(feature = "tracy")]
     drop(guest_zone);
     #[cfg(feature = "tracy")]

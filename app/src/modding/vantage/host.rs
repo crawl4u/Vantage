@@ -1230,3 +1230,31 @@ impl terrain::Api for Frame<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vantage::{config::Settings, hud, tab_list};
+
+    /// The whole HUD layer, with the Tab List open on `count` players, as the host reads it.
+    fn layer(count: usize) -> (String, Settings) {
+        let mut settings = Settings::default();
+        settings.effects.tab_on = true;
+        let rows = (0..count)
+            .map(|n| tab_list::Row { name: format!("Player{n}"), detail: if n % 3 == 0 { "20 HP 12m".into() } else { String::new() }, ping: (n == 0).then_some(48) })
+            .collect();
+        let view = hud::Views { tab: tab_list::View { rows, open: 100 }, ..Default::default() };
+        (hud::surface(&view, &settings, Some([640.0, 360.0])), settings)
+    }
+
+    /// What `set_surface` does with a layer: it must parse as a surface and index its bindings.
+    #[test]
+    fn the_host_accepts_the_tab_lists_layer_at_every_size() {
+        for count in [1, 20, 21, 80] {
+            let (json, _) = layer(count);
+            let surface: Surface = serde_json::from_str(&json).unwrap_or_else(|error| panic!("{count} players: {error}"));
+            HudIndex::new(&surface).unwrap_or_else(|error| panic!("{count} players: {error}"));
+            assert!(surface.document.len() <= 192 * 1024, "{count} players: {} bytes", surface.document.len());
+        }
+    }
+}

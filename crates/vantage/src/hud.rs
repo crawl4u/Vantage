@@ -14,6 +14,9 @@ use crate::potion;
 use crate::saturation::{self, Parts};
 use std::cell::{Cell, RefCell};
 
+#[path = "hud_tab.rs"]
+mod tab;
+
 /// What the guardian finder knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Guardians {
@@ -39,6 +42,8 @@ pub struct TargetView {
 /// Everything the HUD shows in one frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Views {
+    /// The Tab List: its rows and how far open it is.
+    pub tab: crate::tab_list::View,
     /// Whether each of `KEY_NAMES` is held, in the same order.
     pub held: [bool; 7],
     /// Clicks per second: left, right.
@@ -1478,7 +1483,7 @@ pub fn any_placed(settings: &Settings) -> bool {
 
 /// Whether any element is on.
 pub fn any_on(settings: &Settings) -> bool {
-    settings.crosshair.enabled || Element::ALL.iter().any(|e| settings.is_on(*e))
+    settings.crosshair.enabled || settings.effects.tab_on || Element::ALL.iter().any(|e| settings.is_on(*e))
 }
 
 // ---- Resize handles --------------------------------------------------------------------
@@ -4152,12 +4157,14 @@ pub struct DocCache {
     crosshair: Option<(CrosshairKey, String)>,
     /// The Saturation overlay's piece: the layers it has and where the bar is.
     saturation: Option<(SaturationKey, String)>,
+    /// The Tab List's piece, with the layout and settings it was written from.
+    tab: Option<(tab::Key, String)>,
 }
 
 // Arrays of more than 32 elements have no `Default`, so it is written out.
 impl Default for DocCache {
     fn default() -> Self {
-        Self { elements: std::array::from_fn(|_| None), crosshair: None, saturation: None }
+        Self { elements: std::array::from_fn(|_| None), crosshair: None, saturation: None, tab: None }
     }
 }
 
@@ -4206,12 +4213,12 @@ type CrosshairKey = (Vec<Look>, bool, bool, Option<[i32; 2]>, i32, i32);
 /// The HUD document for the elements that are on, already escaped to sit inside a JSON string.
 #[allow(dead_code)] // the game uses the cached versions; the tests use this one
 pub fn document(settings: &Settings, viewport: Option<[f32; 2]>) -> String {
-    document_cached(settings, viewport, &mut DocCache::default())
+    document_cached(settings, viewport, &mut DocCache::default(), &crate::tab_list::View::default())
 }
 
 /// `document`, rewriting only the elements whose inputs changed since `cache` was filled.
 #[inline(never)]
-pub fn document_cached(settings: &Settings, viewport: Option<[f32; 2]>, cache: &mut DocCache) -> String {
+pub fn document_cached(settings: &Settings, viewport: Option<[f32; 2]>, cache: &mut DocCache, list: &crate::tab_list::View) -> String {
     let mut o = String::with_capacity(4096);
     o.push_str(r##"{\"namespace\":\"technic\",\"hud\":{\"type\":\"screen\",\"size\":[\"100%\",\"100%\"],\"controls\":["##);
     let mut first = true;
@@ -4314,6 +4321,24 @@ pub fn document_cached(settings: &Settings, viewport: Option<[f32; 2]>, cache: &
         }
         None => cache.saturation = None,
     }
+    // The Tab List sits over the elements, and under the editor's handles.
+    match tab::key(list, settings) {
+        Some(key) => {
+            if !first {
+                o.push(',');
+            }
+            first = false;
+            if !matches!(&cache.tab, Some((known, _)) if *known == key) {
+                let mut part = String::with_capacity(4096);
+                tab::part(&mut part, &key);
+                cache.tab = Some((key, part));
+            }
+            if let Some((_, text)) = &cache.tab {
+                o.push_str(text);
+            }
+        }
+        None => cache.tab = None,
+    }
     // The editor's resize handles go last, so they sit on top of every element.
     if let Some(rect) = HANDLES.with(Cell::get) {
         if !first {
@@ -4323,6 +4348,15 @@ pub fn document_cached(settings: &Settings, viewport: Option<[f32; 2]>, cache: &
     }
     o.push_str("]}}");
     o
+}
+
+/// A number that changes whenever the Tab List's piece of the document would: none while it draws nothing.
+pub fn tab_document_key(view: &Views, settings: &Settings) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let key = tab::key(&view.tab, settings)?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    format!("{key:?}").hash(&mut hasher);
+    Some(hasher.finish())
 }
 
 // ---- Crosshair -------------------------------------------------------------------------
@@ -5009,6 +5043,7 @@ fn values(o: &mut String, view: &Views, previous: Option<&Views>, settings: &Set
     }
     crosshair_values(o, &mut member, &view.crosshair, previous.map(|p| &p.crosshair), &settings.crosshair);
     saturation_values(o, &mut member, view, previous, settings, viewport);
+    tab::values(o, &mut member, &view.tab, previous.map(|p| &p.tab), settings);
 }
 
 /// The whole layer for `hud.set-surface`.
@@ -5020,7 +5055,7 @@ pub fn surface(view: &Views, settings: &Settings, viewport: Option<[f32; 2]>) ->
 /// `surface`, reusing the pieces of the document that did not change.
 #[inline(never)]
 pub fn surface_cached(view: &Views, settings: &Settings, viewport: Option<[f32; 2]>, cache: &mut DocCache) -> String {
-    let doc = document_cached(settings, viewport, cache);
+    let doc = document_cached(settings, viewport, cache, &view.tab);
     let mut o = String::with_capacity(doc.len() + 1024);
     o.push_str("{\"screen\":\"");
     o.push_str(SCREEN);

@@ -31,6 +31,10 @@ impl UiPresentationRuntime {
         metrics: TextMetrics,
         content: [f32; 2],
     ) -> Result<(), UiPresentationError> {
+        // The Vantage mod draws its own list while it has taken this one over.
+        if self.screens.mod_ui.native_player_list_hidden() {
+            return Ok(());
+        }
         if !runtime.player_list_held()
             || runtime.ui_focused(player)
             || self.menu_view.is_some()
