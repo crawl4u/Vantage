@@ -342,7 +342,15 @@ const DEPENDS_ON: &[(&str, &str)] = &[
     ("fx_tab_widget_opacity", "fx_tab_on"),
     ("fx_tab_widget_color", "fx_tab_on"),
     ("fx_tab_body_opacity", "fx_tab_on"),
+    ("fx_tab_body_on", "fx_tab_on"),
+    ("fx_tab_rounded", "fx_tab_on"),
     ("fx_tab_body_color", "fx_tab_on"),
+    ("fx_tab_name_color", "fx_tab_on"),
+    ("fx_tab_ping_style", "fx_tab_on"),
+    ("fx_tab_row_round", "fx_tab_on"),
+    ("fx_tab_body_round", "fx_tab_on"),
+    ("fx_tab_row_gap", "fx_tab_on"),
+    ("fx_tab_col_gap", "fx_tab_on"),
 ];
 
 /// Whether option `id` is usable, from the switch it depends on.

@@ -196,12 +196,28 @@ pub(crate) fn camera(aspect: f32) -> [f32; 16] {
     ]
 }
 
-/// Vantage's Tab List open over gameplay, as the mod writes it: forty-five players in three columns.
+/// Vantage's Tab List open over gameplay with its defaults, which are Java's own list: forty-five players in three columns.
 pub(super) fn vantage_tab_list() -> Fixture {
+    tab_list_with(|_| {})
+}
+
+/// The same list with the extras switched on: a main background and rounded corners.
+pub(super) fn vantage_tab_list_custom() -> Fixture {
+    tab_list_with(|effects| {
+        effects.tab_body_on = true;
+        effects.tab_body_opacity = 55.0;
+        effects.tab_rounded = true;
+        effects.tab_row_round = 2.0;
+        effects.tab_body_round = 4.0;
+        effects.tab_ping_style = 1;
+    })
+}
+
+fn tab_list_with(customise: impl FnOnce(&mut vantage::effects::EffectSettings)) -> Fixture {
     use vantage::{config::Settings, hud, tab_list};
     let mut settings = Settings::default();
     settings.effects.tab_on = true;
-    settings.effects.tab_body_opacity = 45.0;
+    customise(&mut settings.effects);
     let names = ["Alex", "Steve", "Notch", "Dinnerbone", "jeb_", "Kai", "Mira", "Ravi", "Tomo", "Zed"];
     let rows = (0..45)
         .map(|n| tab_list::Row {

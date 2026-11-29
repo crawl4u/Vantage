@@ -6,20 +6,22 @@
 
 use super::{label, num, push_u, q, signed, text_width, write_rgba};
 use crate::config::Settings;
-use crate::effects::{EffectSettings, colour_rgb};
+use crate::effects::{EffectSettings, TAB_PING_STYLES, colour_rgb};
 use crate::tab_list::{self, Row, View};
 
-/// Gap round the list and between its columns, in GUI pixels.
-const PAD: f32 = 4.0;
-/// A row's height and the gap under it.
-const ROW: f32 = 10.0;
-const ROW_GAP: f32 = 1.0;
-/// Space between the screen's top edge and the list when it is fully out.
-const TOP: f32 = 8.0;
+/// Margin round the rows inside the list's box, in GUI pixels (Java's list leaves one).
+const PAD: f32 = 1.0;
+/// A row's strip, as Java's list draws it: eight pixels tall, with the text a pixel taller than that.
+const ROW: f32 = 8.0;
+const TEXT: f32 = 9.0;
+/// Space between the screen's top edge and the list when it is fully out (Java starts its list ten pixels down).
+const TOP: f32 = 10.0;
 /// Narrowest and widest a column gets, and the steps its width moves in so a joining player rarely changes it.
-const MIN_COLUMN: f32 = 72.0;
+const MIN_COLUMN: f32 = 40.0;
 const MAX_COLUMN: f32 = 220.0;
-const COLUMN_STEP: f32 = 8.0;
+const COLUMN_STEP: f32 = 2.0;
+/// Room inside a strip at each end of its text.
+const INSET: f32 = 2.0;
 /// Room between a name and the details or ping after it.
 const SPACE: f32 = 6.0;
 
@@ -30,6 +32,8 @@ pub(super) struct Geometry {
     pub per_column: usize,
     pub slots: usize,
     pub column_width: f32,
+    pub column_gap: f32,
+    pub row_gap: f32,
     pub width: f32,
     pub height: f32,
 }
@@ -38,13 +42,13 @@ pub(super) struct Geometry {
 fn line_widths(rows: &[Row], settings: &EffectSettings) -> f32 {
     rows.iter()
         .map(|row| {
-            let mut width = text_width(&row.name);
+            let mut width = text_width(&visible(&row.name));
             if !row.detail.is_empty() {
-                width += SPACE + text_width(&row.detail);
+                width += SPACE + text_width(&visible(&row.detail));
             }
             if settings.tab_ping {
                 if let Some(ms) = row.ping {
-                    width += SPACE + text_width(&ping_text(ms));
+                    width += SPACE + text_width(&ping_text(ms, settings.tab_ping_style));
                 }
             }
             width
@@ -52,9 +56,23 @@ fn line_widths(rows: &[Row], settings: &EffectSettings) -> f32 {
         .fold(0.0, f32::max)
 }
 
-/// The text of a ping: its number and unit.
-pub(super) fn ping_text(ms: u32) -> String {
-    format!("{ms}ms")
+/// `text` without the game's colour codes (a section sign and the character after it), which take no room.
+fn visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{a7}' {
+            chars.next();
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The text of a ping: its number, and its unit when the style asks for it.
+pub(super) fn ping_text(ms: u32, style: usize) -> String {
+    if style.min(TAB_PING_STYLES.len() - 1) == 1 { format!("{ms}ms") } else { ms.to_string() }
 }
 
 /// The list's measurements, or none while it has no rows.
@@ -63,15 +81,18 @@ pub(super) fn geometry(view: &View, settings: &EffectSettings) -> Option<Geometr
         return None;
     }
     let (columns, per_column) = tab_list::layout(view.rows.len());
-    let wanted = line_widths(&view.rows, settings) + PAD * 2.0;
+    let (column_gap, row_gap) = (settings.tab_col_gap.clamp(0.0, 16.0).round(), settings.tab_row_gap.clamp(0.0, 4.0).round());
+    let wanted = line_widths(&view.rows, settings) + INSET * 2.0;
     let column_width = ((wanted / COLUMN_STEP).ceil() * COLUMN_STEP).clamp(MIN_COLUMN, MAX_COLUMN);
     Some(Geometry {
         columns,
         per_column,
         slots: view.rows.len(),
         column_width,
-        width: columns as f32 * column_width + (columns as f32 - 1.0) * PAD + PAD * 2.0,
-        height: per_column as f32 * (ROW + ROW_GAP) - ROW_GAP + PAD * 2.0,
+        column_gap,
+        row_gap,
+        width: columns as f32 * column_width + (columns as f32 - 1.0) * column_gap + PAD * 2.0,
+        height: per_column as f32 * ROW + (per_column as f32 - 1.0) * row_gap + PAD * 2.0,
     })
 }
 
@@ -81,6 +102,9 @@ pub(super) struct Key {
     geometry: Geometry,
     widget: [u32; 4],
     body: [u32; 4],
+    name: [u32; 3],
+    row_round: u32,
+    body_round: u32,
     shadow: bool,
     /// The row that shows a ping: the local player's, the only one the game reports.
     ping_slot: Option<usize>,
@@ -104,7 +128,10 @@ pub(super) fn key(view: &View, settings: &Settings) -> Option<Key> {
     Some(Key {
         geometry: geometry(view, fx)?,
         widget: bits(fx.tab_widget_colour, fx.tab_widget_opacity),
-        body: bits(fx.tab_body_colour, fx.tab_body_opacity),
+        body: bits(fx.tab_body_colour, if fx.tab_body_on { fx.tab_body_opacity } else { 0.0 }),
+        name: colour_rgb(fx.tab_name_colour).map(f32::to_bits),
+        row_round: if fx.tab_rounded { fx.tab_row_round.clamp(0.0, 4.0) } else { 0.0 }.to_bits(),
+        body_round: if fx.tab_rounded { fx.tab_body_round.clamp(0.0, 8.0) } else { 0.0 }.to_bits(),
         shadow: fx.tab_shadow,
         ping_slot: ping_slot(view, fx),
     })
@@ -126,10 +153,12 @@ fn slot_binding(kind: char, n: usize) -> String {
 const OFFSET: &str = "#tab_off";
 
 /// A rounded rectangle filling its panel, in `color`.
-fn background(o: &mut String, name: &str, color: [f32; 4]) {
+fn background(o: &mut String, name: &str, color: [f32; 4], radius: f32) {
     o.push_str(r##"{\""##);
     o.push_str(name);
-    o.push_str(r##"\":{\"type\":\"custom\",\"renderer\":\"cinnabar_rounded_rectangle\",\"radius\":2,\"color\":"##);
+    o.push_str(r##"\":{\"type\":\"custom\",\"renderer\":\"cinnabar_rounded_rectangle\",\"radius\":"##);
+    num(o, f64::from(radius));
+    o.push_str(r##",\"color\":"##);
     write_rgba(o, color);
     o.push_str(r##",\"size\":[\"100%\",\"100%\"]}}"##);
 }
@@ -147,10 +176,10 @@ pub(super) fn part(o: &mut String, key: &Key) {
     o.push_str(r##"],\"bindings\":[{\"binding_name\":\""##);
     o.push_str(OFFSET);
     o.push_str(r##"\",\"binding_name_override\":\"#offset\"}],\"controls\":["##);
-    background(o, "body", colour_of(key.body));
+    background(o, "body", colour_of(key.body), f32::from_bits(key.body_round));
     for n in 0..g.slots {
         let (column, row) = (n / g.per_column, n % g.per_column);
-        let at = [PAD + column as f32 * (g.column_width + PAD), PAD + row as f32 * (ROW + ROW_GAP)];
+        let at = [PAD + column as f32 * (g.column_width + g.column_gap), PAD + row as f32 * (ROW + g.row_gap)];
         o.push_str(r##",{\"r"##);
         push_u(o, n as u64);
         o.push_str(r##"\":{\"type\":\"panel\",\"size\":["##);
@@ -162,12 +191,13 @@ pub(super) fn part(o: &mut String, key: &Key) {
         o.push(',');
         num(o, f64::from(at[1]));
         o.push_str(r##"],\"controls\":["##);
-        background(o, "w", colour_of(key.widget));
+        background(o, "w", colour_of(key.widget), f32::from_bits(key.row_round));
         // The name and what follows it share one text so they read as a line; the ping is right-aligned.
-        let size = [g.column_width - PAD * 2.0, ROW];
-        label(o, "n", &slot_binding('t', n), true, [1.0; 4], None, 1.0, size, [PAD, 1.0], "left", key.shadow);
+        let size = [g.column_width - INSET * 2.0, TEXT];
+        let name = [f32::from_bits(key.name[0]), f32::from_bits(key.name[1]), f32::from_bits(key.name[2]), 1.0];
+        label(o, "n", &slot_binding('t', n), true, name, None, 1.0, size, [INSET, 0.0], "left", key.shadow);
  if key.ping_slot == Some(n) {
-            label(o, "p", &slot_binding('p', n), true, [1.0; 4], Some(&slot_binding('q', n)), 1.0, size, [PAD, 1.0], "right", key.shadow);
+            label(o, "p", &slot_binding('p', n), true, [1.0; 4], Some(&slot_binding('q', n)), 1.0, size, [INSET, 0.0], "right", key.shadow);
         }
         o.push_str("]}}");
     }
@@ -210,7 +240,7 @@ pub(super) fn values(o: &mut String, member: &mut impl FnMut(&mut String, &str),
         }
         if ping_slot(view, fx) == Some(n) && was.is_none_or(|was| was.ping != row.ping) {
             member(o, &slot_binding('p', n));
-            q(o, &row.ping.map(ping_text).unwrap_or_default());
+            q(o, &row.ping.map(|ms| ping_text(ms, fx.tab_ping_style)).unwrap_or_default());
             member(o, &slot_binding('q', n));
             write_rgba(o, row.ping.map_or([1.0; 4], tab_list::ping_colour));
         }

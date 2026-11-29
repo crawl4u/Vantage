@@ -14,6 +14,9 @@ pub fn colour_rgb(index: usize) -> [f32; 3] {
     COLOURS[index.min(COLOURS.len() - 1)]
 }
 
+/// How a ping reads in the Tab List: just the number, or with its unit.
+pub const TAB_PING_STYLES: [&str; 2] = ["Number", "Number and ms"];
+
 /// How the Tab List opens: while its key is held, or flipped on each press.
 pub const TAB_MODES: [&str; 2] = ["Held", "Toggle"];
 const COLOURS: [[f32; 3]; 8] = [[0.55, 0.70, 0.92], [1.0, 1.0, 1.0], [0.55, 0.55, 0.58], [0.0, 0.0, 0.0], [0.85, 0.12, 0.10], [0.95, 0.5, 0.1], [0.2, 0.7, 0.3], [0.55, 0.25, 0.85]];
@@ -41,7 +44,7 @@ const fn slider(min: f64, max: f64, step: f64) -> Kind {
 }
 
 /// Every option, in page order.
-pub const CONTROLS: [Control; 45] = [
+pub const CONTROLS: [Control; 53] = [
     Control { id: "fx_fog_on", label: "Fog", help: "Fades the distance into a colour of your choice.", section: "Fog", kind: Kind::Toggle },
     Control { id: "fx_fog_start", label: "Starts at", help: "Blocks from you where the fog begins.", section: "Fog", kind: slider(0.0, 200.0, 2.0) },
     Control { id: "fx_fog_end", label: "Full at", help: "Blocks from you where the fog is as thick as it gets.", section: "Fog", kind: slider(8.0, 400.0, 4.0) },
@@ -83,10 +86,18 @@ pub const CONTROLS: [Control; 45] = [
     Control { id: "fx_tab_ping", label: "Show my ping", help: "Shows your own ping after your name. The game gives no one else's.", section: "Tab list", kind: Kind::Toggle },
     Control { id: "fx_tab_health", label: "Show health", help: "Adds each nearby player's health.", section: "Tab list", kind: Kind::Toggle },
     Control { id: "fx_tab_distance", label: "Show distance", help: "Adds how many blocks away each nearby player is.", section: "Tab list", kind: Kind::Toggle },
-    Control { id: "fx_tab_widget_opacity", label: "Row opacity (%)", help: "How solid the strip behind each name is.", section: "Tab list", kind: slider(0.0, 100.0, 1.0) },
+    Control { id: "fx_tab_widget_opacity", label: "Row opacity (%)", help: "How solid the strip behind each name is.", section: "Tab list", kind: slider(0.0, 100.0, 0.5) },
     Control { id: "fx_tab_widget_color", label: "Row colour", help: "", section: "Tab list", kind: Kind::Choice },
-    Control { id: "fx_tab_body_opacity", label: "Background opacity (%)", help: "How solid the box behind the whole list is.", section: "Tab list", kind: slider(0.0, 100.0, 1.0) },
+    Control { id: "fx_tab_body_on", label: "Main background", help: "Draws a box behind the whole list. Off, like the game's own list.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_rounded", label: "Rounded corners", help: "Rounds the corners of the strips and the box. Off, they are square like the game's own list.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_body_opacity", label: "Background opacity (%)", help: "How solid the main background is, once it is on.", section: "Tab list", kind: slider(0.0, 100.0, 1.0) },
     Control { id: "fx_tab_body_color", label: "Background colour", help: "", section: "Tab list", kind: Kind::Choice },
+    Control { id: "fx_tab_name_color", label: "Name colour", help: "The colour of names the server does not colour itself.", section: "Tab list", kind: Kind::Choice },
+    Control { id: "fx_tab_ping_style", label: "Ping text", help: "Whether a ping shows just its number or its unit too.", section: "Tab list", kind: Kind::Choice },
+    Control { id: "fx_tab_row_round", label: "Row corner radius", help: "How round the strips are, once rounded corners are on.", section: "Tab list", kind: slider(0.0, 4.0, 0.5) },
+    Control { id: "fx_tab_body_round", label: "Background corner radius", help: "How round the main background is, once rounded corners are on.", section: "Tab list", kind: slider(0.0, 8.0, 0.5) },
+    Control { id: "fx_tab_row_gap", label: "Row spacing", help: "Pixels between one row and the next.", section: "Tab list", kind: slider(0.0, 4.0, 1.0) },
+    Control { id: "fx_tab_col_gap", label: "Column spacing", help: "Pixels between one column and the next.", section: "Tab list", kind: slider(0.0, 16.0, 1.0) },
 ];
 
 /// The screen effects' settings.
@@ -138,11 +149,25 @@ pub struct EffectSettings {
     pub tab_widget_colour: usize,
     pub tab_body_opacity: f32,
     pub tab_body_colour: usize,
+    /// Whether the box behind the whole list is drawn.
+    pub tab_body_on: bool,
+    /// Whether the strips and the box have round corners.
+    pub tab_rounded: bool,
+    /// The colour of names the server leaves uncoloured.
+    pub tab_name_colour: usize,
+    /// Index into [`TAB_PING_STYLES`].
+    pub tab_ping_style: usize,
+    /// Corner radius of each row's strip and of the box behind the list, in GUI pixels; 0 is square.
+    pub tab_row_round: f32,
+    pub tab_body_round: f32,
+    /// Pixels between rows and between columns.
+    pub tab_row_gap: f32,
+    pub tab_col_gap: f32,
 }
 
 impl Default for EffectSettings {
     fn default() -> Self {
-        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 115.0, grade_contrast: 105.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5], nick_on: false, nick_self: true, nick_others: false, tab_on: false, tab_health: true, tab_distance: true, tab_mode: 0, tab_limit: 80.0, tab_anim: true, tab_anim_ms: 400.0, tab_shadow: true, tab_self_top: false, tab_ping: true, tab_widget_opacity: 12.0, tab_widget_colour: 1, tab_body_opacity: 0.0, tab_body_colour: 3 }
+        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 115.0, grade_contrast: 105.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5], nick_on: false, nick_self: true, nick_others: false, tab_on: false, tab_health: true, tab_distance: true, tab_mode: 0, tab_limit: 80.0, tab_anim: true, tab_anim_ms: 400.0, tab_shadow: true, tab_self_top: false, tab_ping: true, tab_widget_opacity: 12.5, tab_widget_colour: 1, tab_body_opacity: 0.0, tab_body_colour: 3, tab_body_on: false, tab_rounded: false, tab_name_colour: 1, tab_ping_style: 0, tab_row_round: 0.0, tab_body_round: 0.0, tab_row_gap: 1.0, tab_col_gap: 5.0 }
     }
 }
 
@@ -176,6 +201,8 @@ impl EffectSettings {
             (Kind::Toggle, "fx_tab_health") => Value::Toggle(self.tab_health),
             (Kind::Toggle, "fx_tab_distance") => Value::Toggle(self.tab_distance),
             (Kind::Toggle, "fx_tab_anim") => Value::Toggle(self.tab_anim),
+            (Kind::Toggle, "fx_tab_body_on") => Value::Toggle(self.tab_body_on),
+            (Kind::Toggle, "fx_tab_rounded") => Value::Toggle(self.tab_rounded),
             (Kind::Toggle, "fx_tab_shadow") => Value::Toggle(self.tab_shadow),
             (Kind::Toggle, "fx_tab_self_top") => Value::Toggle(self.tab_self_top),
             (Kind::Toggle, "fx_tab_ping") => Value::Toggle(self.tab_ping),
@@ -183,6 +210,8 @@ impl EffectSettings {
             (Kind::Choice, "fx_tab_mode") => Value::Choice(self.tab_mode, &TAB_MODES),
             (Kind::Choice, "fx_tab_widget_color") => Value::Choice(self.tab_widget_colour, &COLOUR_NAMES),
             (Kind::Choice, "fx_tab_body_color") => Value::Choice(self.tab_body_colour, &COLOUR_NAMES),
+            (Kind::Choice, "fx_tab_name_color") => Value::Choice(self.tab_name_colour, &COLOUR_NAMES),
+            (Kind::Choice, "fx_tab_ping_style") => Value::Choice(self.tab_ping_style, &TAB_PING_STYLES),
             (Kind::Choice, "fx_fog_color") => Value::Choice(self.fog_colour, &COLOUR_NAMES),
             (Kind::Choice, "fx_vig_color") => Value::Choice(self.vig_colour, &COLOUR_NAMES),
             (Kind::Choice, "fx_sky_top") => Value::Choice(self.sky_top, &COLOUR_NAMES),
@@ -204,6 +233,10 @@ impl EffectSettings {
                     "fx_tab_anim_ms" => self.tab_anim_ms,
                     "fx_tab_widget_opacity" => self.tab_widget_opacity,
                     "fx_tab_body_opacity" => self.tab_body_opacity,
+                    "fx_tab_row_round" => self.tab_row_round,
+                    "fx_tab_body_round" => self.tab_body_round,
+                    "fx_tab_row_gap" => self.tab_row_gap,
+                    "fx_tab_col_gap" => self.tab_col_gap,
                     _ => self.blur_strength,
                 };
                 Value::Slider(f64::from(current), min, max, step)
@@ -255,6 +288,8 @@ impl EffectSettings {
             "fx_tab_mode" => self.tab_mode = (if value.is_finite() { value.max(0.0) as usize } else { 0 }).min(TAB_MODES.len() - 1),
             "fx_tab_limit" => self.tab_limit = number(min, max).round(),
             "fx_tab_anim" => self.tab_anim = on,
+            "fx_tab_body_on" => self.tab_body_on = on,
+            "fx_tab_rounded" => self.tab_rounded = on,
             "fx_tab_anim_ms" => self.tab_anim_ms = number(min, max),
             "fx_tab_shadow" => self.tab_shadow = on,
             "fx_tab_self_top" => self.tab_self_top = on,
@@ -263,6 +298,12 @@ impl EffectSettings {
             "fx_tab_widget_color" => self.tab_widget_colour = index,
             "fx_tab_body_opacity" => self.tab_body_opacity = number(min, max),
             "fx_tab_body_color" => self.tab_body_colour = index,
+            "fx_tab_name_color" => self.tab_name_colour = index,
+            "fx_tab_ping_style" => self.tab_ping_style = (if value.is_finite() { value.max(0.0) as usize } else { 0 }).min(TAB_PING_STYLES.len() - 1),
+            "fx_tab_row_round" => self.tab_row_round = number(min, max),
+            "fx_tab_body_round" => self.tab_body_round = number(min, max),
+            "fx_tab_row_gap" => self.tab_row_gap = number(min, max).round(),
+            "fx_tab_col_gap" => self.tab_col_gap = number(min, max).round(),
             "fx_sky_strength" => self.sky_strength = number(min, max),
             "fx_sky_top" => self.sky_top = index,
             "fx_sky_bottom" => self.sky_bottom = index,
