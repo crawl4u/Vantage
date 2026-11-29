@@ -238,7 +238,19 @@ impl PaletteWorld<'_> {
         best: &mut Option<Candidate>,
         section: &mut SectionCache,
     ) -> Result<(), WorldQueryError> {
-        let halo = self.registry.selection_ray_halo();
+        let mut halo = self.registry.selection_ray_halo();
+        // A step of one cell along one axis leaves every halo cell but the leading slab
+        // inspected from the previous cell, so only that slab can be new.
+        if let Some(previous) = section.halo_cell.replace(cell) {
+            let mut moved = (0..3).filter(|&axis| cell[axis] != previous[axis]);
+            if let (Some(axis), None) = (moved.next(), moved.next()) {
+                match cell[axis].checked_sub(previous[axis]) {
+                    Some(1) => halo[axis].0 = halo[axis].1,
+                    Some(-1) => halo[axis].1 = halo[axis].0,
+                    _ => {}
+                }
+            }
+        }
         for x in halo[0].0..=halo[0].1 {
             for y in halo[1].0..=halo[1].1 {
                 for z in halo[2].0..=halo[2].1 {
@@ -280,7 +292,10 @@ impl PaletteWorld<'_> {
         section: &mut SectionCache,
     ) -> Result<(), WorldQueryError> {
         let chunk = ChunkKey::new(self.dimension, block[0] >> 4, block[2] >> 4);
-        self.inspect_pick_revision(chunk, expected, revisions)?;
+        if section.revision_chunk != Some(chunk) {
+            self.inspect_pick_revision(chunk, expected, revisions)?;
+            section.revision_chunk = Some(chunk);
+        }
 
         let offset = Vec3::new(
             f64::from(block[0]),
@@ -295,7 +310,13 @@ impl PaletteWorld<'_> {
         } else {
             1
         };
-        for runtime_id in self.layers_at(block, section)?.iter().take(layers) {
+        let skip_air = section.air_is_inert(self);
+        let air = self.registry.air_runtime_id;
+        let layers_here = self.layers_at(block, section)?;
+        for runtime_id in layers_here.iter().take(layers) {
+            if skip_air && runtime_id == air {
+                continue;
+            }
             let physics = self
                 .registry
                 .physics(runtime_id)
@@ -366,7 +387,7 @@ impl PaletteWorld<'_> {
                 }
             }
         }
-        self.inspect_overlays(block, (origin, direction, max_distance), best)?;
+        self.inspect_overlays(block, (origin, direction, max_distance), best, section)?;
         Ok(())
     }
 

@@ -88,6 +88,8 @@ pub(crate) fn retain_block_use_pick(
         return;
     };
     let endpoint = std::array::from_fn(|axis| origin[axis] + normalized[axis] * reach as f32);
+    #[cfg(feature = "tracy")]
+    let actor_zone = bevy::log::info_span!("pick.actor").entered();
     let actor = pick_actor(
         stream.authority().pick_candidates(),
         stream.authority().local_mount_unique_id(),
@@ -95,6 +97,8 @@ pub(crate) fn retain_block_use_pick(
         direction,
         reach,
     );
+    #[cfg(feature = "tracy")]
+    drop(actor_zone);
     // Only terrain through the actor's block-occlusion margin can change its classification.
     let query_reach = actor.map_or(reach, |hit| {
         f64::from(hit.distance as f32 + assets::facts::entity::DEFAULT_ACTOR_PICK_RADIUS).min(reach)
@@ -131,7 +135,16 @@ pub(crate) fn retain_block_use_pick(
             PickResult::Block(block_pick(&hit, true)).trimmed(state.position, reach)
         }))
     };
-    let (ordinary, liquid) = (capture(false), capture(true));
+    #[cfg(feature = "tracy")]
+    let ordinary_zone = bevy::log::info_span!("pick.ordinary").entered();
+    let ordinary = capture(false);
+    #[cfg(feature = "tracy")]
+    drop(ordinary_zone);
+    #[cfg(feature = "tracy")]
+    let liquid_zone = bevy::log::info_span!("pick.liquid").entered();
+    let liquid = capture(true);
+    #[cfg(feature = "tracy")]
+    drop(liquid_zone);
     if ordinary.is_some() || liquid.is_some() {
         runtime.retain_pick(
             &context.origin,

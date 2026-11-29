@@ -142,15 +142,23 @@ pub(crate) fn prepare_melee(
     target.attack = None;
     target.hover = None;
     target.hover_capture = None;
+    #[cfg(feature = "tracy")]
+    let publish_zone = bevy::log::info_span!("melee.publish_frames").entered();
     target
         .frames
         .publish(&context, movement.position_authority_identity().1);
+    #[cfg(feature = "tracy")]
+    drop(publish_zone);
+    #[cfg(feature = "tracy")]
+    let crosshair_zone = bevy::log::info_span!("melee.resolve_crosshair").entered();
     let picked = resolve_crosshair(
         &player_runtime,
         &context,
         &target.frames,
         movement.position_authority_identity().1,
     );
+    #[cfg(feature = "tracy")]
+    drop(crosshair_zone);
     target.prepared = picked.and(identity);
     target.crosshair = picked.map(|picked| picked.crosshair);
     if let Some(picked) = picked {

@@ -165,6 +165,12 @@ impl Chunk {
         self.biomes.as_ref()?.storage(y)
     }
 
+    /// Whether the column holds any block entity.
+    #[must_use]
+    pub fn has_block_entities(&self) -> bool {
+        !self.block_entities.is_empty()
+    }
+
     #[must_use]
     pub fn block_entity(&self, key: BlockEntityKey) -> Option<Arc<BlockEntityNbt>> {
         self.block_entities.get(&key).cloned()

@@ -24,10 +24,15 @@ impl PaletteWorld<'_> {
         block: [i32; 3],
         (origin, direction, max_distance): (Vec3, Vec3, f64),
         best: &mut Option<Candidate>,
+        section: &mut super::SectionCache,
     ) -> Result<(), WorldQueryError> {
         let Some(ids) = self.overlay_ids else {
             return Ok(());
         };
+        let column = world::ChunkKey::new(self.dimension, block[0] >> 4, block[2] >> 4);
+        if !section.column_has_block_entities(self, column) {
+            return Ok(());
+        }
         let key = BlockEntityKey::new(self.dimension, block[0], block[1], block[2]);
         let Some(overlays) = self
             .store

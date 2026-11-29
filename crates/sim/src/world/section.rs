@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use world::{SubChunk, SubChunkKey};
+use assets::block_shapes::SelectionContext;
+use world::{ChunkKey, SubChunk, SubChunkKey};
 
 use super::{PaletteWorld, WorldQueryError};
 
@@ -12,9 +13,52 @@ pub(super) struct SectionCache {
     key: Option<SubChunkKey>,
     /// `None` when the section is unloaded; `Some(None)` when loaded with no palette storage.
     section: Option<Option<Arc<SubChunk>>>,
+    /// The column whose pick revision the ray recorded last, so its cells record it once.
+    pub(super) revision_chunk: Option<ChunkKey>,
+    /// Whether a cell of air can never be picked, resolved on first use.
+    air_inert: Option<bool>,
+    /// The column last asked about and whether it holds any block entity.
+    entity_column: Option<(ChunkKey, bool)>,
+    /// The ray cell whose whole halo was inspected last.
+    pub(super) halo_cell: Option<[i32; 3]>,
 }
 
 impl SectionCache {
+    /// Whether air cells neither pick nor own another block's selection, so a ray skips them.
+    pub(super) fn air_is_inert(&mut self, world: &PaletteWorld<'_>) -> bool {
+        *self.air_inert.get_or_insert_with(|| {
+            world
+                .registry
+                .physics(world.registry.air_runtime_id)
+                .is_some_and(|physics| {
+                    !world.may_pick(physics)
+                        && !matches!(
+                            physics.selection_context,
+                            SelectionContext::PistonArm | SelectionContext::MovingBlock
+                        )
+                })
+        })
+    }
+
+    /// Whether `chunk` holds any block entity; a missing column holds none.
+    pub(super) fn column_has_block_entities(
+        &mut self,
+        world: &PaletteWorld<'_>,
+        chunk: ChunkKey,
+    ) -> bool {
+        if let Some((cached, holds)) = self.entity_column
+            && cached == chunk
+        {
+            return holds;
+        }
+        let holds = world
+            .store
+            .chunk(chunk)
+            .is_some_and(world::Chunk::has_block_entities);
+        self.entity_column = Some((chunk, holds));
+        holds
+    }
+
     /// The loaded section at `key` (`Some(None)` for an all-air one), or `None` when unloaded.
     pub(super) fn get(
         &mut self,
