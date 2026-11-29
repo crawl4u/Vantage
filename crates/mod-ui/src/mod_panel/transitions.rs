@@ -136,6 +136,12 @@ impl SurfaceTransitions {
         changed
     }
 
+    /// Whether a binding is still easing at the last [`Self::advance`] time, so the next frame
+    /// must be painted too.
+    pub(crate) fn pending(&self) -> bool {
+        self.tweens.values().any(|tween| !tween.settled(self.now))
+    }
+
     /// Starts easing each displayed binding that declares an `exit` value toward it from the
     /// next [`Self::advance`]. Reports whether any value would move; when none would, nothing
     /// changes and the caller can remove the surface at once.

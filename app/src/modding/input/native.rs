@@ -308,9 +308,14 @@ pub(in crate::modding) fn prepare_native_input(
             reserved.scroll = true;
         }
     }
+    // Draining the events changes nothing a reader sees unless there were any.
     let field_events = presentation
+        .bypass_change_detection()
         .mod_ui_mut()
         .take_mod_panel_field_events(super::super::vantage::OWNER);
+    if !field_events.is_empty() {
+        presentation.set_changed();
+    }
     if focused && !absorbed && !field_events.is_empty() {
         native.field_events.extend(field_events);
     }

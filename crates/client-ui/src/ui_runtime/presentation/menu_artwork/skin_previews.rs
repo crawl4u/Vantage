@@ -56,8 +56,9 @@ impl SkinArtwork {
 }
 
 impl UiPresentationRuntime {
-    /// Prepares visible skin thumbnails without rasterizing them during a frame.
-    pub fn sync_menu_artwork_view(&mut self, view: &MenuView) {
+    /// Prepares visible skin thumbnails without rasterizing them during a frame. Whether it
+    /// changed anything a reader can observe: an unchanged view with nothing newly loaded does not.
+    pub fn sync_menu_artwork_view(&mut self, view: &MenuView) -> bool {
         if self
             .menu_artwork_loader
             .gallery
@@ -72,10 +73,11 @@ impl UiPresentationRuntime {
                 )
             })
         {
-            if self.menu_artwork_loader.poll() {
+            let loaded = self.menu_artwork_loader.poll();
+            if loaded {
                 self.rebuild_dynamic_textures();
             }
-            return;
+            return loaded;
         }
         let request = super::request_cache::GalleryRequest::capture(
             view,
@@ -161,6 +163,7 @@ impl UiPresentationRuntime {
             ),
         });
         self.menu_artwork_loader.gallery = request;
+        true
     }
 }
 

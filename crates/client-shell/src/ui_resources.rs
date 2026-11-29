@@ -25,6 +25,7 @@ pub struct UiPresentationResource(pub UiPresentationRuntime);
 /// Systems that usually change nothing use this so an idle frame leaves the resource's change
 /// tick alone; the UI frame's revision reads the ticks of these resources and the player
 /// runtime. `mutate` must return `true` whenever it changed anything a reader can observe.
+#[track_caller]
 pub fn update<T: ?Sized>(
     resource: &mut impl bevy::prelude::DetectChangesMut<Inner = T>,
     mutate: impl FnOnce(&mut T) -> bool,

@@ -834,10 +834,11 @@ impl ModPanel {
         camera: Option<&glam::Mat4>,
         actor: &dyn Fn(u64) -> Option<crate::hud_surface::ProjectedActor>,
         authority: crate::hud_surface::ActorAuthority,
-    ) {
+    ) -> bool {
         if !hud.size[0].is_finite() || hud.size[0] <= 0. || self.viewport[0] <= 0. {
-            return;
+            return false;
         }
+        let mut changed = false;
         let scale = self.viewport[0] / hud.size[0];
         let root = crate::hud_surface::RootPlacement {
             origin: hud.origin.map(|axis| axis * scale),
@@ -855,6 +856,7 @@ impl ModPanel {
                 continue;
             }
             self.projected.insert(name.clone(), offset);
+            changed = true;
             let data = Arc::make_mut(&mut self.data);
             data.set_global(
                 name.as_str(),
@@ -865,6 +867,7 @@ impl ModPanel {
                 json_ui::Scalar::Bool(offset.is_some()),
             );
         }
+        changed
     }
 
     /// Resolves the surface's item values to icon indices, rewriting only changed bindings.

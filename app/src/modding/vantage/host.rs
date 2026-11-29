@@ -142,6 +142,9 @@ impl hud::Api for Frame<'_> {
             self.surface.current = None;
         } else {
             let surface: Surface = serde_json::from_str(json).map_err(|e| format!("invalid HUD surface: {e}"))?;
+            if self.surface.current.as_ref().is_some_and(|(current, _)| **current == surface) {
+                return Ok(());
+            }
             let index = HudIndex::new(&surface)?;
             self.surface.current = Some((Arc::new(surface), index));
         }
@@ -153,6 +156,9 @@ impl hud::Api for Frame<'_> {
         let patch = SurfacePatch::parse(json)?;
         let (surface, index) = self.surface.current.as_ref().ok_or("no HUD surface to update")?;
         let (next, index) = patch.apply_hud(surface, index)?;
+        if **surface == next {
+            return Ok(());
+        }
         self.surface.current = Some((Arc::new(next), index));
         self.surface.changed = true;
         Ok(())

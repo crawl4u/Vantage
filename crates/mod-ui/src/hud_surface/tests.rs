@@ -921,3 +921,22 @@ fn replacing_the_last_item_with_its_index_removes_cached_artwork() {
         "the obsolete item artwork must disappear"
     );
 }
+
+#[test]
+fn a_steady_projection_reports_no_change_and_a_moved_one_does() {
+    let mut ui = ModUi::default();
+    let mut harness = Harness::new();
+    publish(&mut ui, &[(OWNER, 1, &surface(bindings()))]);
+    harness.paint(&mut ui, false);
+    assert!(ui.set_hud_projection(Some(camera()), &|_| None), "first projection");
+    harness.paint(&mut ui, false);
+    for _ in 0..3 {
+        assert!(
+            !ui.set_hud_projection(Some(camera()), &|_| None),
+            "the same camera moves nothing"
+        );
+    }
+    let mut moved = camera();
+    moved[12] += 0.5;
+    assert!(ui.set_hud_projection(Some(moved), &|_| None), "a moved camera");
+}

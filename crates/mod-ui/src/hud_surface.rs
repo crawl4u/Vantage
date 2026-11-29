@@ -171,14 +171,16 @@ impl ModUi {
             .map(|matrix| glam::Mat4::from_cols_array(&matrix));
         let camera = surfaces.camera;
         let root = surfaces.root;
+        let mut changed = false;
         for layer in &mut surfaces.layers {
-            layer.advance(f64::NAN, false, root.size);
-            layer.project(root, camera.as_ref(), actor);
+            changed |= layer.animating();
+            changed |= layer.advance(f64::NAN, false, root.size);
+            changed |= layer.project(root, camera.as_ref(), actor);
         }
         if let Some(panel) = self.mod_panel.as_mut() {
-            panel.project(root, camera.as_ref(), actor, self.panel_actor_authority);
+            changed |= panel.project(root, camera.as_ref(), actor, self.panel_actor_authority);
         }
-        !surfaces.layers.is_empty() || self.mod_panel.is_some()
+        changed
     }
 
     /// Which actors the selected panel's projections may follow.

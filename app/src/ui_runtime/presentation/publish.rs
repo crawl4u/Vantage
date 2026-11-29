@@ -722,7 +722,12 @@ pub(crate) fn prepare_ui_runtime(
     #[cfg(not(target_arch = "wasm32"))]
     let menu_view = menu_visible.then(|| {
         let mut view = menu_runtime.view();
-        presentation.sync_menu_artwork_view(&view);
+        if presentation
+            .bypass_change_detection()
+            .sync_menu_artwork_view(&view)
+        {
+            presentation.set_changed();
+        }
         for server in view.featured.iter_mut() {
             server.icon = presentation.menu_artwork_icon(&server.image_path);
         }

@@ -216,18 +216,24 @@ pub(super) fn update(
     let bindings = input_settings
         .as_ref()
         .map(|settings| state.bindings.sample(settings.controls_update().1));
+    #[cfg(feature = "tracy")]
+    let observe_zone = bevy::log::info_span!("vantage.observe").entered();
     let snapshot = gameplay.player_state(true, &player, &ui);
     let world = gameplay.world_observation(&ui);
     let modules = observer.capture(&gameplay, &ui, world.as_ref(), &player, None, true);
     let sidebar = world
         .as_ref()
-        .and_then(|_| presentation.sidebar_snapshot(&ui));
+        .and_then(|_| presentation.bypass_change_detection().sidebar_snapshot(&ui));
     let chat = if world.is_some() {
         super::presentation_facts::chat_snapshot(&ui)
     } else {
         Vec::new()
     };
     let observed = observe::convert(snapshot.as_ref(), world.as_ref(), &modules, sidebar, &chat);
+    #[cfg(feature = "tracy")]
+    drop(observe_zone);
+    #[cfg(feature = "tracy")]
+    let prepare_zone = bevy::log::info_span!("vantage.prepare").entered();
     // World drawing follows the connected world, its nearby actors and the actors masks may pick.
     let session = super::packet_render::session(&gameplay);
     state.draw.bind(session);
@@ -290,6 +296,10 @@ pub(super) fn update(
             taps
         },
     };
+    #[cfg(feature = "tracy")]
+    drop(prepare_zone);
+    #[cfg(feature = "tracy")]
+    let guest_zone = bevy::log::info_span!("vantage.guest_frame").entered();
     vantage::host::scope(&mut frame, || {
         if !state.started {
             state.started = true;
@@ -298,6 +308,10 @@ pub(super) fn update(
         }
         vantage::Mod::frame();
     });
+    #[cfg(feature = "tracy")]
+    drop(guest_zone);
+    #[cfg(feature = "tracy")]
+    let apply_zone = bevy::log::info_span!("vantage.apply").entered();
     state.terrain.commit();
     if let Some(mut rules) = surface_rules
         && rules.0 != state.gp.surface_rules
@@ -423,11 +437,18 @@ pub(super) fn update(
             chat_actions: state.gp.chat_actions.clone(),
         };
         let _ = hurt;
-        let merged = Arc::new(Presentation::merge([(grants, &own)]));
+        let merged = Presentation::merge([(grants, &own)]);
         native.chat_actions = !state.gp.chat_actions.is_empty();
-        presentation.set_mod_presentation(Arc::clone(&merged));
-        if let Some(style) = actor_style.as_deref_mut() {
-            style.presentation = merged;
+        // The guest renews its presentation parameters every frame; only a real difference
+        // may mark the UI changed.
+        if **presentation.mod_ui().mod_presentation() != merged {
+            presentation.set_mod_presentation(Arc::new(merged));
+        }
+        let current = Arc::clone(presentation.mod_ui().mod_presentation());
+        if let Some(style) = actor_style.as_deref_mut()
+            && *style.presentation != *current
+        {
+            style.presentation = current;
         }
     }
     for write in std::mem::take(&mut state.writes) {
