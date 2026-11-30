@@ -272,7 +272,7 @@ pub(super) fn update(
             .and_then(|world| world.stream.as_ref())
             .and_then(|stream| {
                 let authority = stream.authority();
-                authority.actor_player_profile(authority.local_player_runtime_id()).map(|profile| profile.username.to_string())
+                authority.actor_listed_player_profile(authority.local_player_runtime_id()).map(|profile| profile.username.to_string())
             });
         let rows = ui
             .session
