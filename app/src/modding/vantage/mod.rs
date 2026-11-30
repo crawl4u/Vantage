@@ -332,6 +332,10 @@ pub(super) fn update(
         if presentation.mod_ui().native_player_list_hidden() != hide {
             presentation.mod_ui_mut().set_native_player_list_hidden(hide);
         }
+        let heads = vantage::roster::heads_wanted();
+        if presentation.mod_ui().roster_heads_wanted() != heads {
+            presentation.mod_ui_mut().set_roster_heads_wanted(heads);
+        }
     }
     #[cfg(feature = "tracy")]
     drop(guest_zone);

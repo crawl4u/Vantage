@@ -292,6 +292,28 @@ fn row_widths(row: &RosterRow, text: &dyn json_ui::TextMeasure) -> RowWidths {
 /// Atlas namespace owned by the roster's prepared portrait textures.
 pub const PORTRAIT_RASTER_NAMESPACE: &str = "client-raster:tab-head/";
 
+/// Atlas namespace owned by the portraits a mod's player list binds, kept apart from the game's own list's.
+pub const MOD_PORTRAIT_RASTER_NAMESPACE: &str = "client-raster:roster-head/";
+
+/// The head of a player list row for a mod to draw: the skin's face, with its hat layer when `with_hat`, or Steve's
+/// when the row has no usable skin.
+#[must_use]
+pub fn mod_head(skin: Option<&render_api::StandardSkin>, with_hat: bool) -> render_model::UiTexturePage {
+    skin.and_then(|skin| render_model::actor::skin_portrait::extract_layers(skin, with_hat))
+        .unwrap_or_else(steve_portrait)
+}
+
+/// The atlas key of a mod's head: equal portraits share one.
+#[must_use]
+pub fn mod_head_key(image: &render_model::UiTexturePage) -> String {
+    let [width, height] = image.dimensions();
+    let mut key = format!("{MOD_PORTRAIT_RASTER_NAMESPACE}{width}x{height}/");
+    for byte in image.identity() {
+        write!(key, "{byte:02x}").expect("writing into a String");
+    }
+    key
+}
+
 /// Equal portraits share one atlas allocation, including every Steve fallback row.
 fn portrait_key(image: &render_model::UiTexturePage) -> String {
     let [width, height] = image.dimensions();

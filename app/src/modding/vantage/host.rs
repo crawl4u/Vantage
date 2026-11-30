@@ -1241,10 +1241,19 @@ mod tests {
         let mut settings = Settings::default();
         settings.effects.tab_on = true;
         let rows = (0..count)
-            .map(|n| tab_list::Row { name: format!("Player{n}"), detail: if n % 3 == 0 { "20 HP 12m".into() } else { String::new() }, ping: (n == 0).then_some(48) })
+            .map(|n| tab_list::Row { name: format!("Player{n}"), detail: if n % 3 == 0 { "20 HP 12m".into() } else { String::new() }, ping: (n == 0).then_some(48), head: Some(n) })
             .collect();
         let view = hud::Views { tab: tab_list::View { rows, open: 100 }, ..Default::default() };
         (hud::surface(&view, &settings, Some([640.0, 360.0])), settings)
+    }
+
+    /// The head binding Vantage writes into its layer is the one the host fills in.
+    #[test]
+    fn the_tab_lists_head_binding_is_the_hosts() {
+        for row in [0, 7, 79] {
+            assert_eq!(hud::roster_head_binding(row), ui::mod_panel::local_player_head::roster_head(row));
+            assert!(ui::mod_panel::local_player_head::is_roster_head(&hud::roster_head_binding(row)));
+        }
     }
 
     /// What `set_surface` does with a layer: it must parse as a surface and index its bindings.

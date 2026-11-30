@@ -51,6 +51,7 @@ impl UiPresentationRuntime {
             base_font: Arc::clone(&font),
             mod_panel_font: None,
             local_player_identity: Default::default(),
+            roster_heads: None,
             font,
             blank_dynamic_page: textures.pages()[textures.dynamic_start()].clone(),
             textures,

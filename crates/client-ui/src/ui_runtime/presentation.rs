@@ -122,6 +122,8 @@ pub struct UiPresentationRuntime {
     base_font: Arc<RuntimeFontCatalog>,
     mod_panel_font: Option<mod_panel_font::InstalledFont>,
     local_player_identity: local_player_identity::LocalPlayerIdentity,
+    /// The roster revision and hat setting the mod's player list portraits were last prepared from.
+    roster_heads: Option<(u64, bool)>,
     textures: Arc<UiRenderTextureArray>,
     texture_session: Option<u64>,
     item_glint: item_glint::ItemGlintTextures,

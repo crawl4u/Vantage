@@ -1456,6 +1456,7 @@ impl State {
             if self.tab_active {
                 self.tab_active = false;
                 crate::roster::hide_native_list(false);
+                crate::roster::want_heads(None);
                 self.tab_details.clear();
                 self.tab_view = View::default();
             }
@@ -1463,6 +1464,7 @@ impl State {
         }
         self.tab_active = true;
         crate::roster::hide_native_list(true);
+        crate::roster::want_heads(fx.tab_head.then_some(fx.tab_hat));
         if !(fx.tab_health || fx.tab_distance) {
             self.tab_details.clear();
         } else if self.clock - self.tab_at >= 0.5 {
@@ -1504,6 +1506,7 @@ impl State {
                         name: player.name.clone(),
                         detail: self.tab_details.get(&player.name).cloned().unwrap_or_default(),
                         ping: if player.local && fx.tab_ping { self.ping } else { None },
+                        head: Some(index),
                     }
                 })
                 .collect()

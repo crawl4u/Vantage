@@ -18,6 +18,8 @@ pub struct Row {
     pub detail: String,
     /// The player's ping in milliseconds; only the local player's is known.
     pub ping: Option<u32>,
+    /// The row of the server's player list this player is, which names the head to draw.
+    pub head: Option<usize>,
 }
 
 /// What the list shows this frame.

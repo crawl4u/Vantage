@@ -44,7 +44,7 @@ const fn slider(min: f64, max: f64, step: f64) -> Kind {
 }
 
 /// Every option, in page order.
-pub const CONTROLS: [Control; 53] = [
+pub const CONTROLS: [Control; 56] = [
     Control { id: "fx_fog_on", label: "Fog", help: "Fades the distance into a colour of your choice.", section: "Fog", kind: Kind::Toggle },
     Control { id: "fx_fog_start", label: "Starts at", help: "Blocks from you where the fog begins.", section: "Fog", kind: slider(0.0, 200.0, 2.0) },
     Control { id: "fx_fog_end", label: "Full at", help: "Blocks from you where the fog is as thick as it gets.", section: "Fog", kind: slider(8.0, 400.0, 4.0) },
@@ -83,6 +83,8 @@ pub const CONTROLS: [Control; 53] = [
     Control { id: "fx_tab_anim_ms", label: "Animation time (ms)", help: "How long the slide takes.", section: "Tab list", kind: slider(0.0, 1000.0, 25.0) },
     Control { id: "fx_tab_shadow", label: "Text shadow", help: "Draws a shadow behind the names.", section: "Tab list", kind: Kind::Toggle },
     Control { id: "fx_tab_self_top", label: "Show me at the top", help: "Puts your own name first in the list.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_head", label: "Show player's head", help: "Draws each player's face before their name.", section: "Tab list", kind: Kind::Toggle },
+    Control { id: "fx_tab_hat", label: "Hat layer", help: "Draws the hat layer of the skin over each face.", section: "Tab list", kind: Kind::Toggle },
     Control { id: "fx_tab_ping", label: "Show my ping", help: "Shows your own ping after your name. The game gives no one else's.", section: "Tab list", kind: Kind::Toggle },
     Control { id: "fx_tab_health", label: "Show health", help: "Adds each nearby player's health.", section: "Tab list", kind: Kind::Toggle },
     Control { id: "fx_tab_distance", label: "Show distance", help: "Adds how many blocks away each nearby player is.", section: "Tab list", kind: Kind::Toggle },
@@ -96,6 +98,7 @@ pub const CONTROLS: [Control; 53] = [
     Control { id: "fx_tab_ping_style", label: "Ping text", help: "Whether a ping shows just its number or its unit too.", section: "Tab list", kind: Kind::Choice },
     Control { id: "fx_tab_row_round", label: "Row corner radius", help: "How round the strips are, once rounded corners are on.", section: "Tab list", kind: slider(0.0, 4.0, 0.5) },
     Control { id: "fx_tab_body_round", label: "Background corner radius", help: "How round the main background is, once rounded corners are on.", section: "Tab list", kind: slider(0.0, 8.0, 0.5) },
+    Control { id: "fx_tab_row_height", label: "Row height", help: "How tall each row is, in pixels. Nine fits the text exactly.", section: "Tab list", kind: slider(8.0, 16.0, 1.0) },
     Control { id: "fx_tab_row_gap", label: "Row spacing", help: "Pixels between one row and the next.", section: "Tab list", kind: slider(0.0, 4.0, 1.0) },
     Control { id: "fx_tab_col_gap", label: "Column spacing", help: "Pixels between one column and the next.", section: "Tab list", kind: slider(0.0, 16.0, 1.0) },
 ];
@@ -145,6 +148,9 @@ pub struct EffectSettings {
     pub tab_shadow: bool,
     pub tab_self_top: bool,
     pub tab_ping: bool,
+    /// Whether each row shows the player's face, and the skin's hat layer over it.
+    pub tab_head: bool,
+    pub tab_hat: bool,
     pub tab_widget_opacity: f32,
     pub tab_widget_colour: usize,
     pub tab_body_opacity: f32,
@@ -162,12 +168,14 @@ pub struct EffectSettings {
     pub tab_body_round: f32,
     /// Pixels between rows and between columns.
     pub tab_row_gap: f32,
+    /// How tall each row is, in GUI pixels.
+    pub tab_row_height: f32,
     pub tab_col_gap: f32,
 }
 
 impl Default for EffectSettings {
     fn default() -> Self {
-        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 115.0, grade_contrast: 105.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5], nick_on: false, nick_self: true, nick_others: false, tab_on: false, tab_health: true, tab_distance: true, tab_mode: 0, tab_limit: 80.0, tab_anim: true, tab_anim_ms: 400.0, tab_shadow: true, tab_self_top: false, tab_ping: true, tab_widget_opacity: 12.5, tab_widget_colour: 1, tab_body_opacity: 0.0, tab_body_colour: 3, tab_body_on: false, tab_rounded: false, tab_name_colour: 1, tab_ping_style: 0, tab_row_round: 0.0, tab_body_round: 0.0, tab_row_gap: 1.0, tab_col_gap: 5.0 }
+        Self { fog_on: false, fog_start: 24.0, fog_end: 96.0, fog_strength: 60.0, fog_colour: 0, tint_on: false, tint_strength: 60.0, tint_colour: 4, blur_on: false, blur_strength: 50.0, vig_on: false, vig_strength: 50.0, vig_size: 55.0, vig_colour: 3, grade_on: false, grade_sat: 115.0, grade_contrast: 105.0, grade_bright: 100.0, sky_on: false, sky_strength: 100.0, sky_top: 7, sky_bottom: 5, snd_on: false, snd_kinds: [false; 5], nick_on: false, nick_self: true, nick_others: false, tab_on: false, tab_health: true, tab_distance: true, tab_mode: 0, tab_limit: 80.0, tab_anim: true, tab_anim_ms: 400.0, tab_shadow: true, tab_self_top: false, tab_ping: true, tab_head: true, tab_hat: true, tab_widget_opacity: 12.5, tab_widget_colour: 1, tab_body_opacity: 0.0, tab_body_colour: 3, tab_body_on: false, tab_rounded: false, tab_name_colour: 1, tab_ping_style: 0, tab_row_round: 0.0, tab_body_round: 0.0, tab_row_gap: 1.0, tab_row_height: 9.0, tab_col_gap: 5.0 }
     }
 }
 
@@ -206,6 +214,8 @@ impl EffectSettings {
             (Kind::Toggle, "fx_tab_shadow") => Value::Toggle(self.tab_shadow),
             (Kind::Toggle, "fx_tab_self_top") => Value::Toggle(self.tab_self_top),
             (Kind::Toggle, "fx_tab_ping") => Value::Toggle(self.tab_ping),
+            (Kind::Toggle, "fx_tab_head") => Value::Toggle(self.tab_head),
+            (Kind::Toggle, "fx_tab_hat") => Value::Toggle(self.tab_hat),
             (Kind::Toggle, _) => Value::Toggle(self.blur_on),
             (Kind::Choice, "fx_tab_mode") => Value::Choice(self.tab_mode, &TAB_MODES),
             (Kind::Choice, "fx_tab_widget_color") => Value::Choice(self.tab_widget_colour, &COLOUR_NAMES),
@@ -236,6 +246,7 @@ impl EffectSettings {
                     "fx_tab_row_round" => self.tab_row_round,
                     "fx_tab_body_round" => self.tab_body_round,
                     "fx_tab_row_gap" => self.tab_row_gap,
+                    "fx_tab_row_height" => self.tab_row_height,
                     "fx_tab_col_gap" => self.tab_col_gap,
                     _ => self.blur_strength,
                 };
@@ -294,6 +305,8 @@ impl EffectSettings {
             "fx_tab_shadow" => self.tab_shadow = on,
             "fx_tab_self_top" => self.tab_self_top = on,
             "fx_tab_ping" => self.tab_ping = on,
+            "fx_tab_head" => self.tab_head = on,
+            "fx_tab_hat" => self.tab_hat = on,
             "fx_tab_widget_opacity" => self.tab_widget_opacity = number(min, max),
             "fx_tab_widget_color" => self.tab_widget_colour = index,
             "fx_tab_body_opacity" => self.tab_body_opacity = number(min, max),
@@ -303,6 +316,7 @@ impl EffectSettings {
             "fx_tab_row_round" => self.tab_row_round = number(min, max),
             "fx_tab_body_round" => self.tab_body_round = number(min, max),
             "fx_tab_row_gap" => self.tab_row_gap = number(min, max).round(),
+            "fx_tab_row_height" => self.tab_row_height = number(min, max).round(),
             "fx_tab_col_gap" => self.tab_col_gap = number(min, max).round(),
             "fx_sky_strength" => self.sky_strength = number(min, max),
             "fx_sky_top" => self.sky_top = index,

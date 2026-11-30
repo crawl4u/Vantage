@@ -128,6 +128,42 @@ impl UiPresentationRuntime {
         self.local_player_identity.observe(source) | changed
     }
 
+    /// Prepares the heads of the server's player list for the mod that asked for them, and drops them when none does.
+    /// The portraits are rebuilt only when the roster or the hat setting changed.
+    pub(super) fn sync_roster_heads(&mut self, runtime: &crate::ui_runtime::UiRuntime) {
+        use ui_screens::player_list::{MOD_PORTRAIT_RASTER_NAMESPACE, mod_head, mod_head_key};
+        let Some(engine) = self.engine.as_deref() else {
+            return;
+        };
+        let Some(with_hat) = self.screens.mod_ui.roster_heads_wanted() else {
+            if self.roster_heads.take().is_some() {
+                engine.textures.lock().set_client_rasters(MOD_PORTRAIT_RASTER_NAMESPACE, &Default::default());
+                self.screens.mod_ui.set_roster_heads(Vec::new());
+            }
+            return;
+        };
+        let revision = runtime.session.player_roster.revision();
+        if self.roster_heads == Some((revision, with_hat)) {
+            return;
+        }
+        let mut images = std::collections::BTreeMap::new();
+        let keys = runtime
+            .session
+            .player_roster
+            .rows()
+            .iter()
+            .map(|row| {
+                let image = mod_head(row.skin.as_ref(), with_hat);
+                let key = mod_head_key(&image);
+                images.entry(key.clone()).or_insert(image);
+                key
+            })
+            .collect();
+        engine.textures.lock().set_client_rasters(MOD_PORTRAIT_RASTER_NAMESPACE, &images);
+        self.screens.mod_ui.set_roster_heads(keys);
+        self.roster_heads = Some((revision, with_hat));
+    }
+
     /// Installs the current portrait in whichever atlas owns this frame's engine, then
     /// publishes read-only bindings after all extension-owned values have been prepared.
     pub(super) fn publish_local_player_identity(&mut self, session: u64) {

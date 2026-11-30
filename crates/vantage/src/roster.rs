@@ -19,6 +19,7 @@ thread_local! {
     static ROWS: RefCell<Vec<Row>> = const { RefCell::new(Vec::new()) };
     static HELD: Cell<bool> = const { Cell::new(false) };
     static HIDE_NATIVE: Cell<bool> = const { Cell::new(false) };
+    static HEADS: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
 /// The client's side: the rows of the server's player list, in the server's order.
@@ -47,6 +48,17 @@ pub fn key_held() -> bool {
 /// The Tab List's side: whether the game's own list should be kept off the screen.
 pub fn hide_native_list(hide: bool) {
     HIDE_NATIVE.with(|slot| slot.set(hide));
+}
+
+/// The Tab List's side: whether it draws the players' heads, and with their hat layer. `None` when it draws none.
+pub fn want_heads(wanted: Option<bool>) {
+    HEADS.with(|slot| slot.set(wanted));
+}
+
+/// The client's side: what the Tab List asked of the players' heads; see [`want_heads`].
+#[must_use]
+pub fn heads_wanted() -> Option<bool> {
+    HEADS.with(Cell::get)
 }
 
 /// The client's side: whether Vantage asked for the game's own list to be hidden.

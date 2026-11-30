@@ -224,6 +224,7 @@ fn tab_list_with(customise: impl FnOnce(&mut vantage::effects::EffectSettings)) 
             name: format!("{}{n}", names[n % names.len()]),
             detail: if n % 4 == 0 { format!("{} HP {}m", 20 - n % 7, 3 + n) } else { String::new() },
             ping: (n == 0).then_some(48),
+            head: Some(n),
         })
         .collect();
     let view = hud::Views { tab: tab_list::View { rows, open: 100 }, ..Default::default() };

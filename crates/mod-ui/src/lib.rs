@@ -36,6 +36,8 @@ pub struct ModUi {
     hidden_elements: ui::mod_hud::HiddenElements,
     /// Whether the first-party Vantage mod draws the player list itself, so the game's own stays off the screen.
     native_player_list_hidden: bool,
+    /// Whether the player list's portraits are wanted, and with the hat layer.
+    roster_heads_wanted: Option<bool>,
     /// Mods' HUD surfaces.
     hud_surfaces: hud_surface::HudSurfaces,
     /// Which actors the selected panel's projections may follow.

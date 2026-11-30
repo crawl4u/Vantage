@@ -16,6 +16,11 @@ struct Face {
 /// Extracts a static face with its hat, preserving HD detail. Unsupported geometry,
 /// invalid UVs and invisible faces return `None` so the caller can display Steve.
 pub fn extract(skin: &StandardSkin) -> Option<UiTexturePage> {
+    extract_layers(skin, true)
+}
+
+/// [`extract`], drawing the hat layer over the face only when `with_hat` is set.
+pub fn extract_layers(skin: &StandardSkin, with_hat: bool) -> Option<UiTexturePage> {
     let side = skin.width as usize;
     if !side.is_power_of_two()
         || !(CLASSIC_SKIN_SIDE..=render_api::MAX_STANDARD_SKIN_SIDE as usize).contains(&side)
@@ -95,6 +100,7 @@ pub fn extract(skin: &StandardSkin) -> Option<UiTexturePage> {
             Some(face(40.0)),
         )
     };
+    let hat = hat.filter(|_| with_hat);
     let resolution = [Some(base), hat]
         .into_iter()
         .flatten()

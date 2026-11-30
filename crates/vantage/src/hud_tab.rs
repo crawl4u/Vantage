@@ -11,8 +11,7 @@ use crate::tab_list::{self, Row, View};
 
 /// Margin round the rows inside the list's box, in GUI pixels (Java's list leaves one).
 const PAD: f32 = 1.0;
-/// A row's strip, as Java's list draws it: eight pixels tall, with the text a pixel taller than that.
-const ROW: f32 = 8.0;
+/// The height of a line of text; a row at least this tall holds it whole.
 const TEXT: f32 = 9.0;
 /// Space between the screen's top edge and the list when it is fully out (Java starts its list ten pixels down).
 const TOP: f32 = 10.0;
@@ -24,6 +23,9 @@ const COLUMN_STEP: f32 = 2.0;
 const INSET: f32 = 2.0;
 /// Room between a name and the details or ping after it.
 const SPACE: f32 = 6.0;
+/// A head's side and the room it takes before the name: eight pixels of face and one of gap.
+const HEAD: f32 = 8.0;
+const HEAD_SPACE: f32 = 9.0;
 
 /// The list's measurements for the rows it has now.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,6 +36,7 @@ pub(super) struct Geometry {
     pub column_width: f32,
     pub column_gap: f32,
     pub row_gap: f32,
+    pub row_height: f32,
     pub width: f32,
     pub height: f32,
 }
@@ -42,7 +45,7 @@ pub(super) struct Geometry {
 fn line_widths(rows: &[Row], settings: &EffectSettings) -> f32 {
     rows.iter()
         .map(|row| {
-            let mut width = text_width(&visible(&row.name));
+            let mut width = text_width(&visible(&row.name)) + if settings.tab_head { HEAD_SPACE } else { 0.0 };
             if !row.detail.is_empty() {
                 width += SPACE + text_width(&visible(&row.detail));
             }
@@ -82,6 +85,7 @@ pub(super) fn geometry(view: &View, settings: &EffectSettings) -> Option<Geometr
     }
     let (columns, per_column) = tab_list::layout(view.rows.len());
     let (column_gap, row_gap) = (settings.tab_col_gap.clamp(0.0, 16.0).round(), settings.tab_row_gap.clamp(0.0, 4.0).round());
+    let row_height = settings.tab_row_height.clamp(8.0, 16.0).round();
     let wanted = line_widths(&view.rows, settings) + INSET * 2.0;
     let column_width = ((wanted / COLUMN_STEP).ceil() * COLUMN_STEP).clamp(MIN_COLUMN, MAX_COLUMN);
     Some(Geometry {
@@ -91,8 +95,9 @@ pub(super) fn geometry(view: &View, settings: &EffectSettings) -> Option<Geometr
         column_width,
         column_gap,
         row_gap,
+        row_height,
         width: columns as f32 * column_width + (columns as f32 - 1.0) * column_gap + PAD * 2.0,
-        height: per_column as f32 * ROW + (per_column as f32 - 1.0) * row_gap + PAD * 2.0,
+        height: per_column as f32 * row_height + (per_column as f32 - 1.0) * row_gap + PAD * 2.0,
     })
 }
 
@@ -106,6 +111,8 @@ pub(super) struct Key {
     row_round: u32,
     body_round: u32,
     shadow: bool,
+    /// The row of the server's list each slot's head belongs to, when heads are on.
+    heads: Option<Vec<usize>>,
     /// The row that shows a ping: the local player's, the only one the game reports.
     ping_slot: Option<usize>,
 }
@@ -133,6 +140,7 @@ pub(super) fn key(view: &View, settings: &Settings) -> Option<Key> {
         row_round: if fx.tab_rounded { fx.tab_row_round.clamp(0.0, 4.0) } else { 0.0 }.to_bits(),
         body_round: if fx.tab_rounded { fx.tab_body_round.clamp(0.0, 8.0) } else { 0.0 }.to_bits(),
         shadow: fx.tab_shadow,
+        heads: fx.tab_head.then(|| view.rows.iter().map(|row| row.head.unwrap_or(usize::MAX)).collect()),
         ping_slot: ping_slot(view, fx),
     })
 }
@@ -147,6 +155,13 @@ fn slot_binding(kind: char, n: usize) -> String {
     name.push(kind);
     push_u(&mut name, n as u64);
     name
+}
+
+/// The reserved host binding that carries the head of row `row` of the server's player list. The host defines the
+/// name (`ui::mod_panel::local_player_head::roster_head`); a test in the client keeps the two the same.
+#[must_use]
+pub fn roster_head_binding(row: usize) -> String {
+    format!("#roster_head_{row}")
 }
 
 /// The binding that moves the whole list for the slide.
@@ -179,13 +194,13 @@ pub(super) fn part(o: &mut String, key: &Key) {
     background(o, "body", colour_of(key.body), f32::from_bits(key.body_round));
     for n in 0..g.slots {
         let (column, row) = (n / g.per_column, n % g.per_column);
-        let at = [PAD + column as f32 * (g.column_width + g.column_gap), PAD + row as f32 * (ROW + g.row_gap)];
+        let at = [PAD + column as f32 * (g.column_width + g.column_gap), PAD + row as f32 * (g.row_height + g.row_gap)];
         o.push_str(r##",{\"r"##);
         push_u(o, n as u64);
         o.push_str(r##"\":{\"type\":\"panel\",\"size\":["##);
         num(o, f64::from(g.column_width));
         o.push(',');
-        num(o, f64::from(ROW));
+        num(o, f64::from(g.row_height));
         o.push_str(r##"],\"anchor_from\":\"top_left\",\"anchor_to\":\"top_left\",\"offset\":["##);
         num(o, f64::from(at[0]));
         o.push(',');
@@ -193,11 +208,28 @@ pub(super) fn part(o: &mut String, key: &Key) {
         o.push_str(r##"],\"controls\":["##);
         background(o, "w", colour_of(key.widget), f32::from_bits(key.row_round));
         // The name and what follows it share one text so they read as a line; the ping is right-aligned.
-        let size = [g.column_width - INSET * 2.0, TEXT];
+        let head = key.heads.is_some();
+        let size = [g.column_width - INSET * 2.0 - if head { HEAD_SPACE } else { 0.0 }, TEXT];
+        if let Some(heads) = key.heads.as_ref().and_then(|heads| heads.get(n)).filter(|row| **row != usize::MAX) {
+            let top = ((g.row_height - HEAD) / 2.0).max(0.0);
+            o.push_str(r##",{\"h\":{\"type\":\"image\",\"size\":["##);
+            num(o, f64::from(HEAD));
+            o.push(',');
+            num(o, f64::from(HEAD));
+            o.push_str(r##"],\"anchor_from\":\"top_left\",\"anchor_to\":\"top_left\",\"offset\":["##);
+            num(o, f64::from(INSET / 2.0));
+            o.push(',');
+            num(o, f64::from(top));
+            o.push_str(r##"],\"bindings\":[{\"binding_name\":\""##);
+            o.push_str(&roster_head_binding(*heads));
+            o.push_str(r##"\",\"binding_name_override\":\"#texture\"}]}}"##);
+        }
+        let text_left = INSET + if head { HEAD_SPACE } else { 0.0 };
         let name = [f32::from_bits(key.name[0]), f32::from_bits(key.name[1]), f32::from_bits(key.name[2]), 1.0];
-        label(o, "n", &slot_binding('t', n), true, name, None, 1.0, size, [INSET, 0.0], "left", key.shadow);
+        let text_top = ((g.row_height - TEXT) / 2.0).max(0.0);
+        label(o, "n", &slot_binding('t', n), true, name, None, 1.0, size, [text_left, text_top], "left", key.shadow);
  if key.ping_slot == Some(n) {
-            label(o, "p", &slot_binding('p', n), true, [1.0; 4], Some(&slot_binding('q', n)), 1.0, size, [INSET, 0.0], "right", key.shadow);
+            label(o, "p", &slot_binding('p', n), true, [1.0; 4], Some(&slot_binding('q', n)), 1.0, size, [INSET, text_top], "right", key.shadow);
         }
         o.push_str("]}}");
     }

@@ -336,6 +336,8 @@ const DEPENDS_ON: &[(&str, &str)] = &[
     ("fx_tab_anim_ms", "fx_tab_on"),
     ("fx_tab_shadow", "fx_tab_on"),
     ("fx_tab_self_top", "fx_tab_on"),
+    ("fx_tab_head", "fx_tab_on"),
+    ("fx_tab_hat", "fx_tab_on"),
     ("fx_tab_ping", "fx_tab_on"),
     ("fx_tab_health", "fx_tab_on"),
     ("fx_tab_distance", "fx_tab_on"),
@@ -349,6 +351,7 @@ const DEPENDS_ON: &[(&str, &str)] = &[
     ("fx_tab_ping_style", "fx_tab_on"),
     ("fx_tab_row_round", "fx_tab_on"),
     ("fx_tab_body_round", "fx_tab_on"),
+    ("fx_tab_row_height", "fx_tab_on"),
     ("fx_tab_row_gap", "fx_tab_on"),
     ("fx_tab_col_gap", "fx_tab_on"),
 ];

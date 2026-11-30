@@ -16,6 +16,7 @@ use std::cell::{Cell, RefCell};
 
 #[path = "hud_tab.rs"]
 mod tab;
+pub use tab::roster_head_binding;
 
 /// What the guardian finder knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

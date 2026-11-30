@@ -55,7 +55,8 @@ impl Part {
         use ui::mod_panel::local_player_head::{AVAILABLE, HEAD, NAME, UNAVAILABLE};
         let identity = [NAME, HEAD, AVAILABLE, UNAVAILABLE]
             .iter()
-            .any(|name| spec.bindings.contains(*name));
+            .any(|name| spec.bindings.contains(*name))
+            || spec.bindings.iter().any(|name| ui::mod_panel::local_player_head::is_roster_head(name));
         Self {
             identity,
             spec,
