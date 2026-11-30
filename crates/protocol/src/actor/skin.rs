@@ -108,6 +108,9 @@ fn geometry_source(
 /// Retains a supported cape raster within the shared skin budget.
 fn normalize_cape(image: SkinRaster<'_>, retained_bytes: &mut usize) -> Option<CapeImage> {
     let (width, height) = (image.width, image.height);
+    if width != 0 && height != 0 && !CAPE_DIMENSIONS.contains(&(width, height)) {
+        tracing::info!(width, height, "cape skipped: unsupported size");
+    }
     if !CAPE_DIMENSIONS.contains(&(width, height)) {
         return None;
     }
@@ -153,6 +156,7 @@ pub(super) fn normalize_player_skin(
     };
     if !legacy && (width != height || !width.is_power_of_two() || width < classic || width > limit)
     {
+        tracing::info!(width, height, persona = skin.persona(), "skin unavailable: unsupported size");
         return PlayerSkin::Unavailable(PlayerSkinUnavailable::InvalidDimensions);
     }
     let Some(expected_bytes) = usize::try_from(width)

@@ -56,6 +56,18 @@ impl ActorStore {
         profile.filter(|profile| profile.unique_id == actor.unique_id)
     }
 
+    /// The player's roster profile as the server sent it, whether or not its skin has finished preparing.
+    pub(crate) fn listed_player_profile(&self, runtime_id: u64) -> Option<&PlayerProfile> {
+        let actor = self.actors.get(&runtime_id)?;
+        let ActorKind::Player { uuid, .. } = &actor.kind else {
+            return None;
+        };
+        self.players
+            .get(uuid)
+            .or_else(|| self.unlisted_players.get(uuid))
+            .filter(|profile| profile.unique_id == actor.unique_id)
+    }
+
     /// Reads the current roster identity independently of skin preparation or display names.
     pub(crate) fn player_roster_identity(&self, runtime_id: u64) -> Option<(&str, &[u8; 16])> {
         let actor = self.actors.get(&runtime_id)?;

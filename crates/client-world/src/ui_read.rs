@@ -63,6 +63,11 @@ impl<'a> LocalPlayerUi<'a> {
         self.authority.actor_player_profile(self.runtime_id())
     }
 
+    /// The profile the server listed for the local player, available before the skin is prepared.
+    pub fn listed_profile(self) -> Option<&'a PlayerProfile> {
+        self.authority.actor_listed_player_profile(self.runtime_id())
+    }
+
     /// Borrows the completed local rig while preserving its pack and skin identity.
     pub fn rig(self) -> Option<ActorRigSnapshot<'a>> {
         self.authority.actor_rig(self.runtime_id())

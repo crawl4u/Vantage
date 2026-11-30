@@ -89,7 +89,7 @@ impl UiPresentationRuntime {
     ) -> bool {
         let mut changed = false;
         // Mods granted account access read who is signed in; the host is told when it changes.
-        let account = local.as_ref().and_then(|local| local.profile()).filter(|p| !p.username.trim().is_empty()).map(|p| (Arc::clone(&p.username), Arc::clone(&p.xuid)));
+        let account = local.as_ref().and_then(|local| local.profile().or_else(|| local.listed_profile())).filter(|p| !p.username.trim().is_empty()).map(|p| (Arc::clone(&p.username), Arc::clone(&p.xuid)));
         if account != self.local_player_identity.reported {
             mod_host::set_account(account.as_ref().map(|(name, xuid)| mod_host::AccountData {
                 display_name: name.to_string(),
@@ -102,7 +102,7 @@ impl UiPresentationRuntime {
         }
         let menu_name = local
             .as_ref()
-            .and_then(|local| local.profile())
+            .and_then(|local| local.profile().or_else(|| local.listed_profile()))
             .map(|profile| Arc::clone(&profile.username))
             .filter(|name| !name.trim().is_empty());
         if menu_name != self.local_player_identity.menu_name {
@@ -111,7 +111,7 @@ impl UiPresentationRuntime {
         }
         let source = local.and_then(|local| {
             let actor = local.runtime_id();
-            let profile = local.profile()?;
+            let profile = local.profile().or_else(|| local.listed_profile())?;
             let protocol::PlayerSkin::Standard(skin) = &profile.skin else {
                 return None;
             };

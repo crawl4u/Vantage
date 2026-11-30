@@ -241,11 +241,23 @@ impl PingPoll {
         runtime_id: u64,
         connection: Option<bridge::NetworkConnection>,
     ) -> Option<u32> {
-        let connection = connection?;
+        let Some(connection) = connection else {
+            bevy::log::debug!("ping: the core reports no network connection for this session");
+            return None;
+        };
         if connection.local_runtime_id != runtime_id || connection.attempt_id < self.attempt {
+            bevy::log::warn!(
+                core_runtime_id = connection.local_runtime_id,
+                client_runtime_id = runtime_id,
+                attempt = connection.attempt_id,
+                "ping: the core's connection is not this session's local player"
+            );
             return None;
         }
         self.attempt = connection.attempt_id;
+        if connection.round_trip_ms.is_none() {
+            bevy::log::debug!("ping: the transport gave no round-trip sample");
+        }
         connection.round_trip_ms
     }
 }
