@@ -29,6 +29,12 @@ pub(super) const STATES: &[State] = &[
         fixture: java_home,
     },
     State {
+        name: "vantage-pause",
+        size: SIZE,
+        gui_scale: GUI_SCALE,
+        fixture: vantage_pause,
+    },
+    State {
         name: "java-pause",
         size: SIZE,
         gui_scale: GUI_SCALE,
@@ -580,6 +586,16 @@ fn java_settings(view_kind: JavaSettingsView, section: SettingSection) -> Fixtur
     view.settings.java_view = view_kind;
     let options = Arc::make_mut(&mut view.settings_options);
     assert!(options.set(SettingId::MenuStyle.index(), MenuStyle::Java.value()));
+    Fixture::Menu(Box::new(view))
+}
+
+/// The pause menu with the Vantage style chosen: Java's layout with the turning, fading character and Skins and Social.
+fn vantage_pause() -> Fixture {
+    let mut view = MenuView::new(true, "Player".into());
+    view.screen = MenuScreen::Pause;
+    view.auth_state = AuthState::Authenticated;
+    let options = Arc::make_mut(&mut view.settings_options);
+    options.set(SettingId::MenuStyle.index(), MenuStyle::Vantage.value());
     Fixture::Menu(Box::new(view))
 }
 

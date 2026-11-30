@@ -6,7 +6,9 @@
 //! wardrobe, which Java has no place for, sits in the left margin as on the title. The world shows
 //! dimmed behind it.
 
-use launcher::menu::{MenuAction, MenuScreen, MenuView, settings_sections::SettingSection};
+use launcher::menu::{
+    MenuAction, MenuScreen, MenuView, settings_options::menu_style::MenuStyle, settings_sections::SettingSection,
+};
 use ui_engine::engine::screen::PaintError;
 
 use super::{button, home, unit};
@@ -27,6 +29,14 @@ const EDGE: f32 = 2.0;
 /// Where the title's text starts, and how tall Java's text is.
 const TITLE_TOP: f32 = 40.0;
 const TEXT_HEIGHT: f32 = 8.0;
+/// The Vantage style shows the character as a bust that fades out at the waist and turns, as OneClient does, `BUST`
+/// Java pixels tall; the picture it is cut from is taller by `BUST_PICTURE` and starts `BUST_RISE` higher, so only the
+/// upper body shows.
+const BUST: f32 = 56.0;
+const BUST_PICTURE: f32 = 1.82;
+const BUST_RISE: f32 = 4.0;
+/// Space between the bust and the button under it.
+const BUST_GAP: f32 = 4.0;
 /// The darkening of the world behind the menu, as Java's pause background.
 const DIM: [u8; 4] = [16, 16, 16, 200];
 
@@ -45,6 +55,11 @@ struct Layout {
     /// The Skin Presets button under the character, and where the character stands.
     wardrobe: Rect,
     character: Rect,
+    /// The Vantage style's Social button, under the Skins button, and its bust: the part of the picture that shows and
+    /// the whole picture it is cut from.
+    social: Rect,
+    bust: Rect,
+    bust_picture: Rect,
 }
 
 impl Layout {
@@ -77,6 +92,15 @@ impl Layout {
             quit: rect(left, 5.0, FULL),
             wardrobe: rect(stage, 4.0, stage_width),
             character: [stage, top, stage + stage_width, top + STEP * 3.5],
+            social: rect(stage, 5.0, stage_width),
+            bust: {
+                let bottom = top + STEP * 4.0 - BUST_GAP;
+                [stage, bottom - BUST, stage + stage_width, bottom]
+            },
+            bust_picture: {
+                let bottom = top + STEP * 4.0 - BUST_GAP;
+                [stage, bottom - BUST - BUST_RISE, stage + stage_width, bottom - BUST - BUST_RISE + BUST * BUST_PICTURE]
+            },
         }
     }
 }
@@ -133,8 +157,21 @@ pub(crate) fn draw(
             unit,
         )?;
     }
+    // The Vantage style keeps the Java menu and gives the character OneClient's turning, fading bust with Skins and
+    // Social under it.
+    let vantage = view.settings_options.menu_style() == MenuStyle::Vantage;
+    if vantage && wardrobe[2] - wardrobe[0] > 8.0 * unit {
+        button::draw(canvas, view, px(layout.social), "Social", Some(go(MenuScreen::Social)), unit)?;
+    }
     home::button_toggle(canvas, view, size, unit)?;
     canvas.end_focus_region(screen);
+    if vantage {
+        let (bust, picture) = (px(layout.bust), px(layout.bust_picture));
+        return Ok((bust[2] - bust[0] > 8.0 * unit).then_some(CharacterPreview {
+            control: picture,
+            clip: bust,
+        }));
+    }
     let stage = px(layout.character);
     Ok(
         (stage[2] - stage[0] > 8.0 * unit).then_some(CharacterPreview {
@@ -142,4 +179,25 @@ pub(crate) fn draw(
             clip: stage,
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bust_stands_above_skins_and_social_sits_under_it_in_java_pixels() {
+        for [width, height] in [[320.0, 240.0], [427.0, 240.0], [640.0, 360.0]] {
+            let layout = Layout::new(width, height);
+            assert_eq!(layout.wardrobe[0], layout.social[0], "Social lines up under Skins");
+            assert_eq!(layout.social[1], layout.wardrobe[1] + STEP, "one row under it, level with Save and Quit");
+            assert_eq!(layout.social[1], layout.quit[1]);
+            assert!(layout.bust[3] < layout.wardrobe[1], "the bust ends above Skins");
+            assert_eq!(layout.bust[3] - layout.bust[1], BUST, "the bust is a fixed number of Java pixels tall");
+            let picture = layout.bust_picture;
+            assert!(picture[1] < layout.bust[1] && picture[3] > layout.bust[3], "the picture is taller than the bust cut from it");
+            assert_eq!([picture[0], picture[2]], [layout.bust[0], layout.bust[2]]);
+            assert!(layout.bust[1] > layout.title[3], "the bust clears the title");
+        }
+    }
 }
