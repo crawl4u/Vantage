@@ -100,12 +100,6 @@ fn global_resources_screen_renders_actions_and_pack_settings() {
     assert!(
         actions
             .iter()
-            .any(|(action, _)| *action == MenuAction::GlobalResources(Action::Deactivate(0))),
-        "deactivate action must render"
-    );
-    assert!(
-        actions
-            .iter()
             .any(|(action, _)| *action == MenuAction::GlobalResources(Action::Import)),
         "import action must remain available"
     );
@@ -115,6 +109,48 @@ fn global_resources_screen_renders_actions_and_pack_settings() {
             .any(|(action, _)| *action == MenuAction::GlobalResources(Action::Apply)),
         "apply action must remain available"
     );
+    // The pack card sits below the folder, search and hotbar rows: scroll down to its buttons.
+    let toolbar = actions
+        .iter()
+        .find_map(|(action, bounds)| {
+            (*action == MenuAction::GlobalResources(Action::Apply)).then_some(*bounds)
+        })
+        .expect("apply action must remain available");
+    let content_point = ui::UiPoint::new(
+        (toolbar.min().x() + toolbar.max().x()) * 0.5,
+        (toolbar.min().y() + toolbar.max().y()) * 0.5,
+    )
+    .unwrap();
+    assert!(presentation.scroll_menu(content_point, -20.0, false));
+    // The scroll eases over later frames.
+    for now in 1..=60 {
+        presentation
+            .build(
+                &player_runtime,
+                &runtime,
+                now * 100,
+                [1280, 720],
+                ui::DpiScale::new(1.0).unwrap(),
+            )
+            .unwrap();
+        nodes.clear();
+        next = 1;
+        presentation
+            .append_menu(&runtime, &mut nodes, &mut next, metrics, 1280.0, 720.0)
+            .unwrap();
+    }
+    nodes.clear();
+    next = 1;
+    let scrolled = presentation
+        .append_menu(&runtime, &mut nodes, &mut next, metrics, 1280.0, 720.0)
+        .unwrap();
+    assert!(
+        scrolled
+            .iter()
+            .any(|(action, _)| *action == MenuAction::GlobalResources(Action::Deactivate(0))),
+        "deactivate action must render: {scrolled:?}"
+    );
+    let actions = &presentation.menu_hit_targets;
     let sidebar = actions
         .iter()
         .find_map(|(action, bounds)| {

@@ -21,6 +21,7 @@ pub(super) fn bind(
     let shown = shown(join, &tr);
     data.set_global("#title_text", text(shown.title));
     data.set_global("#progress_text", text(shown.message));
+    crate::loading_screen::show_progress_words(data);
     match shown.clipped {
         Some(clipped) => {
             flags(data, &["#loading_bar_visible"]);

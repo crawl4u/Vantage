@@ -269,6 +269,7 @@ fn local_world_progress(
         _ => format!("{message}\n{}", progress.detail),
     };
     data.set_global("#progress_text", text(detail));
+    crate::loading_screen::show_progress_words(data);
     match progress.fraction {
         Some(fraction) => {
             flags(data, &["#loading_bar_visible"]);

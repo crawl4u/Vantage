@@ -20,6 +20,12 @@ pub const LOADING_SCREENS: [&str; 3] = [
 ];
 pub const LOADING_SCREEN: &str = LOADING_SCREENS[0];
 
+/// Vanilla 1.26.70's progress screen hides its title and body unless these server-transfer bindings show them.
+pub(crate) fn show_progress_words(data: &mut DataSource) {
+    data.set_global("#server_transfer_title_alpha", Scalar::Num(1.0));
+    data.set_global("#server_transfer_body_visible", Scalar::Bool(true));
+}
+
 const DIMENSION_TITLES: [(&str, &str); 3] = [
     (
         "cinnabar.progress.enteringOverworld",
@@ -109,6 +115,7 @@ pub fn paint(
     });
     data.set_global("#title_text", Scalar::Text(title.clone()));
     data.set_global("#progress_text", Scalar::Text(detail.clone()));
+    show_progress_words(&mut data);
     data.set_global(
         "#bar_animation_visible",
         Scalar::Bool(stage != LoadingStage::ChangingDimension),
