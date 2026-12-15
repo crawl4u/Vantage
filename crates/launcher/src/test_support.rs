@@ -100,3 +100,8 @@ pub fn use_bedrock_style(view: &mut crate::menu::MenuView) {
     use crate::menu::settings_options::{SettingId, menu_style::MenuStyle};
     std::sync::Arc::make_mut(&mut view.settings_options).set(SettingId::MenuStyle.index(), MenuStyle::Bedrock.value());
 }
+
+/// Writes a sign-in cache at `path` with the private permissions the account store requires.
+pub fn write_auth_cache(path: &std::path::Path, contents: &str) {
+    crate::accounts::write_private(path, contents.as_bytes()).expect("private auth cache");
+}

@@ -50,8 +50,8 @@ impl ValidatedPack {
         keep(&mut fill, true);
         let mut own = self.clone();
         keep(&mut own, false);
-        fill.physical_entry_count = fill.files.len();
-        own.physical_entry_count = self.physical_entry_count.saturating_sub(fill.files.len());
+        fill.admitted_entry_count = fill.files.len();
+        own.admitted_entry_count = self.admitted_entry_count.saturating_sub(fill.files.len());
         // The archive is counted once, with the pack's own layer.
         fill.declared_bytes = 0;
         fill.sub_pack_name = FILL_LAYER.into();

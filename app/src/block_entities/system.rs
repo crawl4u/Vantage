@@ -954,14 +954,12 @@ fn resolve(
                     // taking a slot from the signs that are drawn.
                     scene.text_warm(spec.cache_key() ^ context.font_generation, || {
                         sign_text::rasterize(spec, context.font, &mut runtime.layouts)
-                            .unwrap_or_default()
                     });
                     return None;
                 }
                 let rect: AtlasRect =
                     scene.text_rect(spec.cache_key() ^ context.font_generation, || {
                         sign_text::rasterize(spec, context.font, &mut runtime.layouts)
-                            .unwrap_or_default()
                     })?;
                 Some(SignFace {
                     rect,

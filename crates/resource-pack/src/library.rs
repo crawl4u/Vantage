@@ -2,7 +2,7 @@
 
 use crate::{
     AdmissionError, MAX_ARCHIVE_BYTES, MAX_PACKS, ValidatedPackStack, manifest::Version,
-    parser::validate_archive_parts, subpacks as tiers,
+    parser::validate_loose_files, subpacks as tiers,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -380,14 +380,7 @@ impl GlobalPackLibrary {
             &storage::archive_in(&self.root, &self.catalog, metadata),
             MAX_ARCHIVE_BYTES,
         )?;
-        let (pack, _) = validate_archive_parts(
-            metadata.id,
-            Version(metadata.version),
-            "",
-            bytes,
-            None,
-            None,
-        )?;
+        let pack = validate_loose_files(metadata.id, Version(metadata.version), bytes)?;
         Ok(pack.read_file_with_limit("pack_icon.png", crate::MAX_PACK_ICON_BYTES as u64)?)
     }
 
@@ -481,7 +474,7 @@ impl GlobalPackLibrary {
             return Err(AdmissionError::TooManyPacks.into());
         }
         let mut seen = std::collections::HashSet::new();
-        let reads = Arc::new(crate::read_cache::ReadCache::default());
+        let caches = crate::parser::AdmissionCaches::default();
         let mut stack = ValidatedPackStack {
             packs: Box::default(),
             rejections: Box::default(),
@@ -528,7 +521,14 @@ impl GlobalPackLibrary {
                 bytes,
                 None,
                 None,
-                Arc::clone(&reads),
+                caches.after(
+                    stack
+                        .packs
+                        .iter()
+                        .map(crate::ValidatedPack::entry_count)
+                        .sum(),
+                    stack.packs.iter().map(|pack| pack.declared_bytes).sum(),
+                ),
                 crate::manifest::IdentityPolicy::Manifest(Version(metadata.version)),
             )?;
             let next = ValidatedPackStack {

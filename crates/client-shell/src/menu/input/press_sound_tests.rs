@@ -233,11 +233,11 @@ fn a_java_slider_clicks_once_when_its_handle_is_released() {
         let sounds = presentation.capture_menu_press_sounds();
         menu.settings_input.slider_drag = Some(0);
         // Still held: no sound yet.
-        settings_pointer::update_slider(&mut menu, &presentation, None, true, false, false);
+        settings_pointer::update_slider(&mut menu, &presentation, None, true, false, false, false);
         assert_eq!(clicks(&sounds), 0);
-        settings_pointer::update_slider(&mut menu, &presentation, None, false, false, false);
+        settings_pointer::update_slider(&mut menu, &presentation, None, false, false, false, false);
         let first = clicks(&sounds);
-        settings_pointer::update_slider(&mut menu, &presentation, None, false, false, false);
+        settings_pointer::update_slider(&mut menu, &presentation, None, false, false, false, false);
         (first, clicks(&sounds))
     };
     assert_eq!(release(MenuStyle::Java), (1, 0));

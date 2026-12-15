@@ -576,5 +576,7 @@ settings! {
         [(SettingPanel::General, 1)], [], None, None;
     JavaGuiScale => "java_gui_scale", dropdown("Java GUI scale", super::menu_style::JAVA_GUI_SCALE_CHOICES, 0),
         [(SettingPanel::General, 2)], [], None, None;
+    CustomPackHotbar => "custom_pack_hotbar", toggle("Resource Pack Hotbar", true),
+        [(SettingPanel::GlobalResources, 0)], [], None, None;
 
 }

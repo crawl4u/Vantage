@@ -27,8 +27,11 @@ mod chat;
 mod color_tests;
 #[cfg(test)]
 mod crisp_tests;
+mod effects;
 #[cfg(test)]
 mod image_tests;
+#[cfg(test)]
+mod placement_tests;
 pub mod prepared;
 #[cfg(test)]
 mod retention_tests;
@@ -91,6 +94,10 @@ pub fn register(registry: &mut ScreenRegistry) {
     catalog.restore_before(CarrierRestore {
         authored: titles::authored,
         restore: titles::restore,
+    });
+    catalog.restore_before(CarrierRestore {
+        authored: effects::authored,
+        restore: effects::restore,
     });
     catalog.after_layers(chat::prefer_builtin);
 }
@@ -306,6 +313,7 @@ impl HudScreens {
         } else {
             (&mut self.hud, &mut self.hud_paint)
         };
+        screen.keeps_bindings = true;
         let reuse = renderers_unchanged && retained.unchanged(paint, icons, [color, mention]);
         let paints = retained.paint.paints;
         let caller = std::mem::take(&mut frame.renderers);
@@ -342,7 +350,7 @@ impl HudScreens {
             for (key, instance) in &retained.hunger {
                 hunger_animation.advance(key, *instance);
             }
-        } else if retained.paint.paints != paints {
+        } else {
             retained.effect_bounds = effect_bounds.get();
             retained.drawn = matches!(drawn, Ok(Some(_)))
                 .then(|| (paint.clone(), icons.to_vec(), [color, mention]));

@@ -71,7 +71,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "objc2 0.5.2",
  "objc2-foundation 0.2.2",
- "objc2-ui-kit",
+ "objc2-ui-kit 0.2.2",
 ]
 
 [[package]]
@@ -718,7 +718,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
-name = "bedrock-protocol-contract-1-26-60"
+name = "bedrock-protocol-contract-1-26-70"
 version = "0.1.0"
 dependencies = [
  "bytes",
@@ -2719,6 +2719,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-game-controller",
  "objc2-metal 0.3.2",
+ "objc2-ui-kit 0.3.2",
  "pack-runtime",
  "player-state",
  "protocol",
@@ -3777,7 +3778,7 @@ checksum = "117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc"
 [[package]]
 name = "dpi"
 version = "0.1.1"
-source = "git+https://github.com/cinnabar-mc/winit?rev=b1e59b0d5a63628cd4946575765a6c35d53d90df#b1e59b0d5a63628cd4946575765a6c35d53d90df"
+source = "git+https://github.com/cinnabar-mc/winit?rev=06434978ab6110d74c8308c17b548aa49765f388#06434978ab6110d74c8308c17b548aa49765f388"
 
 [[package]]
 name = "dragonfly-extension-client"
@@ -5338,6 +5339,7 @@ dependencies = [
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "objc2-ui-kit 0.3.2",
  "protocol",
  "render-api",
  "reqwest",
@@ -6096,7 +6098,7 @@ checksum = "bc0287524726960e07b119cebd01678f852f147742ae0d925e6a520dca956126"
 [[package]]
 name = "naga"
 version = "30.0.1"
-source = "git+https://github.com/cinnabar-mc/wgpu?rev=eb610b39d8f18379a1565faa35c69fdbc80b1a14#eb610b39d8f18379a1565faa35c69fdbc80b1a14"
+source = "git+https://github.com/cinnabar-mc/wgpu?rev=31322617c122d01b53f71ba9417ce21002feda7b#31322617c122d01b53f71ba9417ce21002feda7b"
 dependencies = [
  "arrayvec",
  "bit-set",
@@ -6123,7 +6125,7 @@ dependencies = [
 [[package]]
 name = "naga-types"
 version = "30.0.1"
-source = "git+https://github.com/cinnabar-mc/wgpu?rev=eb610b39d8f18379a1565faa35c69fdbc80b1a14#eb610b39d8f18379a1565faa35c69fdbc80b1a14"
+source = "git+https://github.com/cinnabar-mc/wgpu?rev=31322617c122d01b53f71ba9417ce21002feda7b#31322617c122d01b53f71ba9417ce21002feda7b"
 dependencies = [
  "hashbrown 0.17.1",
  "indexmap",
@@ -6632,6 +6634,19 @@ dependencies = [
  "objc2-symbols",
  "objc2-uniform-type-identifiers",
  "objc2-user-notifications",
+]
+
+[[package]]
+name = "objc2-ui-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22"
+dependencies = [
+ "bitflags 2.13.0",
+ "block2 0.6.2",
+ "objc2 0.6.4",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -7395,7 +7410,7 @@ version = "0.2.4"
 dependencies = [
  "anyhow",
  "base64",
- "bedrock-protocol-contract-1-26-60",
+ "bedrock-protocol-contract-1-26-70",
  "block-transform",
  "bridge",
  "bytes",
@@ -7991,8 +8006,10 @@ name = "resource-pack"
 version = "0.2.4"
 dependencies = [
  "aes",
+ "crc32fast",
  "image",
  "java-resource-pack",
+ "miniz_oxide",
  "pack-json",
  "protocol",
  "rayon",
@@ -9440,7 +9457,6 @@ dependencies = [
  "resource-pack",
  "semantic-input",
  "serde_json",
- "sha2",
  "tracing",
  "ui",
  "ui-engine",
@@ -10415,7 +10431,7 @@ dependencies = [
 [[package]]
 name = "wgpu"
 version = "30.0.1"
-source = "git+https://github.com/cinnabar-mc/wgpu?rev=eb610b39d8f18379a1565faa35c69fdbc80b1a14#eb610b39d8f18379a1565faa35c69fdbc80b1a14"
+source = "git+https://github.com/cinnabar-mc/wgpu?rev=31322617c122d01b53f71ba9417ce21002feda7b#31322617c122d01b53f71ba9417ce21002feda7b"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.0",
@@ -10443,7 +10459,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "30.0.1"
-source = "git+https://github.com/cinnabar-mc/wgpu?rev=eb610b39d8f18379a1565faa35c69fdbc80b1a14#eb610b39d8f18379a1565faa35c69fdbc80b1a14"
+source = "git+https://github.com/cinnabar-mc/wgpu?rev=31322617c122d01b53f71ba9417ce21002feda7b#31322617c122d01b53f71ba9417ce21002feda7b"
 dependencies = [
  "arrayvec",
  "bit-set",
@@ -10476,7 +10492,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-apple"
 version = "30.0.1"
-source = "git+https://github.com/cinnabar-mc/wgpu?rev=eb610b39d8f18379a1565faa35c69fdbc80b1a14#eb610b39d8f18379a1565faa35c69fdbc80b1a14"
+source = "git+https://github.com/cinnabar-mc/wgpu?rev=31322617c122d01b53f71ba9417ce21002feda7b#31322617c122d01b53f71ba9417ce21002feda7b"
 dependencies = [
  "wgpu-hal",
 ]
@@ -10484,7 +10500,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-emscripten"
 version = "30.0.1"
-source = "git+https://github.com/cinnabar-mc/wgpu?rev=eb610b39d8f18379a1565faa35c69fdbc80b1a14#eb610b39d8f18379a1565faa35c69fdbc80b1a14"
+source = "git+https://github.com/cinnabar-mc/wgpu?rev=31322617c122d01b53f71ba9417ce21002feda7b#31322617c122d01b53f71ba9417ce21002feda7b"
 dependencies = [
  "wgpu-hal",
 ]
@@ -10492,7 +10508,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-windows-linux-android"
 version = "30.0.1"
-source = "git+https://github.com/cinnabar-mc/wgpu?rev=eb610b39d8f18379a1565faa35c69fdbc80b1a14#eb610b39d8f18379a1565faa35c69fdbc80b1a14"
+source = "git+https://github.com/cinnabar-mc/wgpu?rev=31322617c122d01b53f71ba9417ce21002feda7b#31322617c122d01b53f71ba9417ce21002feda7b"
 dependencies = [
  "wgpu-hal",
 ]
@@ -10500,7 +10516,7 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "30.0.1"
-source = "git+https://github.com/cinnabar-mc/wgpu?rev=eb610b39d8f18379a1565faa35c69fdbc80b1a14#eb610b39d8f18379a1565faa35c69fdbc80b1a14"
+source = "git+https://github.com/cinnabar-mc/wgpu?rev=31322617c122d01b53f71ba9417ce21002feda7b#31322617c122d01b53f71ba9417ce21002feda7b"
 dependencies = [
  "android_system_properties",
  "arrayvec",
@@ -10555,7 +10571,7 @@ dependencies = [
 [[package]]
 name = "wgpu-naga-bridge"
 version = "30.0.1"
-source = "git+https://github.com/cinnabar-mc/wgpu?rev=eb610b39d8f18379a1565faa35c69fdbc80b1a14#eb610b39d8f18379a1565faa35c69fdbc80b1a14"
+source = "git+https://github.com/cinnabar-mc/wgpu?rev=31322617c122d01b53f71ba9417ce21002feda7b#31322617c122d01b53f71ba9417ce21002feda7b"
 dependencies = [
  "naga",
  "wgpu-types",
@@ -10564,7 +10580,7 @@ dependencies = [
 [[package]]
 name = "wgpu-types"
 version = "30.0.1"
-source = "git+https://github.com/cinnabar-mc/wgpu?rev=eb610b39d8f18379a1565faa35c69fdbc80b1a14#eb610b39d8f18379a1565faa35c69fdbc80b1a14"
+source = "git+https://github.com/cinnabar-mc/wgpu?rev=31322617c122d01b53f71ba9417ce21002feda7b#31322617c122d01b53f71ba9417ce21002feda7b"
 dependencies = [
  "bitflags 2.13.0",
  "bytemuck",
@@ -11186,7 +11202,7 @@ checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/cinnabar-mc/winit?rev=b1e59b0d5a63628cd4946575765a6c35d53d90df#b1e59b0d5a63628cd4946575765a6c35d53d90df"
+source = "git+https://github.com/cinnabar-mc/winit?rev=06434978ab6110d74c8308c17b548aa49765f388#06434978ab6110d74c8308c17b548aa49765f388"
 dependencies = [
  "ahash",
  "android-activity",
@@ -11208,7 +11224,7 @@ dependencies = [
  "objc2 0.5.2",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
- "objc2-ui-kit",
+ "objc2-ui-kit 0.2.2",
  "orbclient",
  "percent-encoding",
  "pin-project",

@@ -180,6 +180,7 @@ pub enum MenuAction {
     ConfirmLeaveRealm(u32),
     PlayFriend(usize),
     ToggleFavorite(usize),
+    ToggleCatalogPin(usize),
     RemoveSavedDialog(usize),
     ConfirmRemoveSaved(usize),
     AddName,
