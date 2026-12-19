@@ -63,7 +63,7 @@ const HANDLE: [&str; 2] = [
     "sprites/widget/slider_handle.png",
     "sprites/widget/slider_handle_highlighted.png",
 ];
-/// The handle's size in Java pixels when its sprite cannot say.
+/// The handle's size in Java pixels.
 const HANDLE_SIZE: [f32; 2] = [8.0, 20.0];
 
 /// One widget of the list.
@@ -750,7 +750,9 @@ fn slider(
     );
     button::nine_slice(canvas, SLIDER[lit], bounds, unit)?;
     let handle_key = crate::images::java::key(HANDLE[lit]);
-    let [handle_width, handle_height] = canvas.java_sprite_size(&handle_key).unwrap_or(HANDLE_SIZE);
+    // Java draws the handle at its nominal size whatever the texture's resolution; a pack that
+    // restyles only the buttons would otherwise scale the game's handle to nothing.
+    let [handle_width, handle_height] = HANDLE_SIZE;
     let (handle_width, handle_height) = (handle_width * unit, handle_height * unit);
     let travel = (bounds[2] - bounds[0] - handle_width).max(0.0);
     let left = (bounds[0] + fraction * travel).round();

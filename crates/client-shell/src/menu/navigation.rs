@@ -224,6 +224,7 @@ impl MenuRuntime {
         }
         if screen != MenuScreen::Settings {
             self.settings_query.set_text("");
+            self.settings.filter = Default::default();
             self.storage_query.set_text("");
             self.pack_query.set_text("");
             self.pack_renaming = false;
