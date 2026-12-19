@@ -96,3 +96,5 @@ pub const MENU_ROUTE: &str = menu::ROUTE;
 
 #[cfg(test)]
 mod native_tests;
+#[cfg(test)]
+mod panel_coverage_tests;
