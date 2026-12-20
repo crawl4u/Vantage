@@ -62,6 +62,22 @@ pub(super) struct State {
     started: bool,
     font_set: bool,
     revision: u64,
+    /// The roster revision whose lack of a local row was last logged.
+    roster_miss_logged: u64,
+}
+
+/// A player name as the match with the local player sees it: no `§` colour codes or spaces, lower case.
+fn roster_name_key(name: &str) -> String {
+    let mut key = String::with_capacity(name.len());
+    let mut chars = name.chars();
+    while let Some(c) = chars.next() {
+        if c == '§' {
+            chars.next();
+        } else if !c.is_whitespace() {
+            key.extend(c.to_lowercase());
+        }
+    }
+    key
 }
 
 /// Whether native Vantage wants full light everywhere; the client's fullbright publisher
@@ -266,21 +282,46 @@ pub(super) fn update(
     let facts = gameplay.facts(native.controls.gameplay, cameras.single().ok(), None, None, None);
     // The server's player list and whether its key is down go to Vantage's Tab List, which may take the game's own over.
     {
-        let local_name = gameplay
+        let (local_name, local_uuid) = gameplay
             .world
             .as_ref()
             .and_then(|world| world.stream.as_ref())
-            .and_then(|stream| {
+            .map_or((None, None), |stream| {
                 let authority = stream.authority();
-                authority.actor_listed_player_profile(authority.local_player_runtime_id()).map(|profile| profile.username.to_string())
+                let runtime_id = authority.local_player_runtime_id();
+                (
+                    authority.actor_listed_player_profile(runtime_id).map(|profile| profile.username.to_string()),
+                    authority.actor_player_uuid(runtime_id),
+                )
             });
-        let rows = ui
-            .session
-            .player_roster
+        let roster = &ui.session.player_roster;
+        // Your own row is the one carrying your roster UUID or, failing that, your name once colour codes, case
+        // and spacing are set aside: servers such as the Hive list names their own way.
+        let account_name = ui.chat_source_name().to_owned();
+        let local_key = local_name.as_deref().filter(|name| !name.is_empty()).or(Some(account_name.as_str())).map(roster_name_key);
+        let mut rows: Vec<_> = roster
             .rows()
             .iter()
-            .map(|row| vantage::roster::Row { name: row.name.to_string(), local: local_name.as_deref() == Some(&*row.name) })
+            .enumerate()
+            .map(|(index, row)| vantage::roster::Row {
+                name: row.name.to_string(),
+                local: local_uuid.is_some() && roster.uuid(index) == local_uuid
+                    || local_key.as_deref().is_some_and(|key| !key.is_empty() && key == roster_name_key(&row.name)),
+            })
             .collect();
+        // Some servers (the Hive) list you with an empty name, which the roster drops: show you under your account's.
+        if !rows.is_empty() && !rows.iter().any(|row| row.local) && !account_name.is_empty() {
+            rows.push(vantage::roster::Row { name: account_name.clone(), local: true });
+        }
+        if !rows.is_empty() && !rows.iter().any(|row| row.local) && roster.revision() != state.roster_miss_logged {
+            state.roster_miss_logged = roster.revision();
+            bevy::log::info!(
+                local_name = ?local_name,
+                local_uuid = ?local_uuid,
+                listed = ?rows.iter().take(8).map(|row| row.name.as_str()).collect::<Vec<_>>(),
+                "Tab List: no row of the server's player list matched the local player"
+            );
+        }
         vantage::roster::publish(rows, ui.player_list_held());
     }
     let mut frame = host::Frame {

@@ -104,6 +104,11 @@ impl PlayerRoster {
         }
     }
 
+    /// The roster UUID of the row at `index`.
+    pub fn uuid(&self, index: usize) -> Option<[u8; 16]> {
+        self.entries.get(index).map(|(_, _, uuid)| *uuid)
+    }
+
     /// One tab-list row per entry, in roster order.
     pub fn rows(&self) -> &[RosterRow] {
         &self.rows

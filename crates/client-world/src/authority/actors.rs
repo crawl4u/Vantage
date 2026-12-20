@@ -440,6 +440,10 @@ impl WorldAuthority {
     pub fn actor_listed_player_profile(&self, runtime_id: u64) -> Option<&PlayerProfile> {
         self.actors.listed_player_profile(runtime_id)
     }
+    /// The roster UUID the player actor carries, even when no profile is listed under it.
+    pub fn actor_player_uuid(&self, runtime_id: u64) -> Option<[u8; 16]> {
+        self.actors.actor_player_uuid(runtime_id)
+    }
     /// Borrows this actor's current roster XUID and UUID, even while its appearance is being prepared.
     pub fn actor_player_roster_identity(&self, runtime_id: u64) -> Option<(&str, &[u8; 16])> {
         self.actors.player_roster_identity(runtime_id)

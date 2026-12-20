@@ -68,6 +68,14 @@ impl ActorStore {
             .filter(|profile| profile.unique_id == actor.unique_id)
     }
 
+    /// The roster UUID the actor with this runtime id carries, whether or not a profile is listed under it.
+    pub(crate) fn actor_player_uuid(&self, runtime_id: u64) -> Option<[u8; 16]> {
+        match &self.actors.get(&runtime_id)?.kind {
+            ActorKind::Player { uuid, .. } => Some(*uuid),
+            ActorKind::Entity { .. } => None,
+        }
+    }
+
     /// Reads the current roster identity independently of skin preparation or display names.
     pub(crate) fn player_roster_identity(&self, runtime_id: u64) -> Option<(&str, &[u8; 16])> {
         let actor = self.actors.get(&runtime_id)?;
