@@ -156,7 +156,7 @@ pub use weather::{
 };
 
 pub use formats::{SCENE_COLOR_FORMAT, SCENE_HDR_FORMAT};
-pub use motion_blur::CameraMotionBlur;
+pub use motion_blur::{CameraMotionBlur, FrameBlend};
 
 pub use enhanced::MAX_SHADOW_CASCADES;
 

@@ -25,6 +25,9 @@ pub struct ParticleInstance {
     pub texture_bounds: [f32; 4],
     /// Native gamma RGB tint plus alpha.
     pub color: [f32; 4],
+    /// World displacement over the particle's last simulation step; `w` is unused. Lets the renderer smear the quad
+    /// along its own path when motion blur is on.
+    pub motion: [f32; 4],
 }
 
 /// Camera basis the draw list is built against.
@@ -309,6 +312,13 @@ fn emit_emitter(
         } else {
             p.pos
         };
+        let previous: [f32; 3] = if local {
+            let rotated = transform(&basis, p.prev);
+            std::array::from_fn(|i| origin[i] + rotated[i])
+        } else {
+            p.prev
+        };
+        let motion = sub(position, previous);
         let relative = sub(position, view.position);
         if !particle_may_draw(view, cos_limit, position) {
             continue;
@@ -420,6 +430,11 @@ fn emit_emitter(
                 color[2].clamp(0.0, 1.0),
                 color[3],
             ],
+            motion: if motion.iter().all(|value| value.is_finite()) {
+                [motion[0], motion[1], motion[2], 0.0]
+            } else {
+                [0.0; 4]
+            },
         };
         let depth = dot(relative, view.forward);
         out.push((depth, instance, def.material));
@@ -539,7 +554,7 @@ fn trim<T>(values: &mut Vec<T>, retention: &mut render_model::CapacityRetention)
     }
 }
 
-const _: () = assert!(std::mem::size_of::<ParticleInstance>() == 96);
+const _: () = assert!(std::mem::size_of::<ParticleInstance>() == 112);
 
 #[cfg(test)]
 #[path = "draw/reuse_tests.rs"]

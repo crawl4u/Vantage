@@ -92,6 +92,7 @@ pub(super) struct HandRigGpu {
     /// The scene publication whose pose and instances the buffers hold.
     pub(super) publication: Option<u64>,
     pub(super) maximum_vertex_count: u32,
+    pub(super) blur: super::blur::HandBlurGpu,
 }
 
 /// Allocates persistent rig buffers, layouts and nearest-sampled artwork bindings.
@@ -168,6 +169,7 @@ pub(super) fn init_gpu(
         geometry_revision: None,
         publication: None,
         maximum_vertex_count: 0,
+        blur: super::blur::HandBlurGpu::new(&device),
     });
 }
 
@@ -182,8 +184,11 @@ pub(super) fn prepare(
         &ExtractedView,
         &bevy::render::camera::ExtractedCamera,
         &Msaa,
+        Option<&render_scene::CameraMotionBlur>,
+        Option<&render_scene::FrameBlend>,
     )>,
     raw_views: Option<Res<ArtworkRawViews>>,
+    view_shift: Res<crate::motion_blur::HandViewShift>,
 ) {
     let raw_views = ArtworkRawViews::current(raw_views);
     if gpu.raw_views != raw_views {
@@ -198,11 +203,19 @@ pub(super) fn prepare(
         return;
     };
     // The near-camera pass targets the widest 3d view (the main camera).
-    let Some((viewport, samples, hdr)) = views
+    let Some((viewport, samples, hdr, (exposure, frame_seconds))) = views
         .iter()
-        .map(|(view, camera, msaa)| (view.viewport, msaa.samples(), camera.hdr))
-        .filter(|(viewport, _, _)| viewport.z != 0 && viewport.w != 0)
-        .max_by_key(|(viewport, _, _)| u64::from(viewport.z) * u64::from(viewport.w))
+        .map(|(view, camera, msaa, velocity, average)| {
+            // The rig is blurred by whichever exposure is longer: the velocity blur's, or the mod's whole one, which the
+            // frame average carries at high rates. Using the mod's keeps the hand's blur steady as the rates cross over.
+            let (velocity, average) = (
+                velocity.map_or((0.0, 0.0), |blur| (blur.exposure_seconds, blur.delta_seconds)),
+                average.map_or((0.0, 0.0), |blend| (blend.exposure_seconds, blend.delta_seconds)),
+            );
+            (view.viewport, msaa.samples(), camera.hdr, if average.0 > velocity.0 { average } else { velocity })
+        })
+        .filter(|(viewport, _, _, _)| viewport.z != 0 && viewport.w != 0)
+        .max_by_key(|(viewport, _, _, _)| u64::from(viewport.z) * u64::from(viewport.w))
     else {
         deactivate(&mut gpu);
         return;
@@ -245,6 +258,10 @@ pub(super) fn prepare(
     };
     if gpu.bind_group.is_none() || gpu.pipeline.is_none() {
         gpu.maximum_vertex_count = 0;
+    }
+    gpu.blur.prepare(&uploads.device, &uploads, &cache, &layout, size, samples, hdr, encoded, exposure, view_shift.0, frame_seconds);
+    if gpu.blur.pipelines.is_some() {
+        prepare_blur_pose(gpu, &uploads.device, &uploads, &cache, frame, projection);
     }
 }
 
@@ -587,25 +604,28 @@ pub(super) fn build_bind_group(gpu: &mut HandRigGpu, device: &RenderDevice, cach
     } else {
         gpu.previous_bones.as_ref()
     };
-    let (
-        Some(instances),
-        Some(vertices),
-        Some(spans),
-        Some(previous),
-        Some(current),
-        Some(skin),
-        Some(glint),
-    ) = (
+    let (Some(previous), Some(current)) = (gpu.previous_bones.as_ref(), current) else {
+        return;
+    };
+    gpu.bind_group = rig_bind_group(gpu, device, cache, previous, current);
+}
+
+/// The rig's bind group over the given bone streams, with every other resource as the plain draw has it.
+pub(super) fn rig_bind_group(
+    gpu: &HandRigGpu,
+    device: &RenderDevice,
+    cache: &PipelineCache,
+    previous: &Buffer,
+    current: &Buffer,
+) -> Option<BindGroup> {
+    let (Some(instances), Some(vertices), Some(spans), Some(skin), Some(glint)) = (
         gpu.instances.as_ref(),
         gpu.vertices.buffer(),
         gpu.spans.as_ref(),
-        gpu.previous_bones.as_ref(),
-        current,
         gpu.skin.as_ref(),
         gpu.glint.as_ref(),
-    )
-    else {
-        return;
+    ) else {
+        return None;
     };
     let mut entries = Vec::from(
         bindings::HandFragmentBindings {
@@ -648,10 +668,165 @@ pub(super) fn build_bind_group(gpu: &mut HandRigGpu, device: &RenderDevice, cach
             .iter()
             .any(|kept| kept.binding == entry.binding)
     });
-    gpu.bind_group = Some(device.create_bind_group(
+    Some(device.create_bind_group(
         "first-person rig bind group",
         &cache.get_bind_group_layout(&gpu.layout),
         &entries,
+    ))
+}
+
+/// The largest, in screen units, a rig's pose may move between frames and still be blurred as one motion.
+pub(super) const MAX_POSE_JUMP: f32 = 0.7;
+
+/// How far the rig's bones moved across the screen on average between two poses, in normalised device units.
+pub(super) fn pose_jump(before: &[[[f32; 4]; 3]], after: &[[[f32; 4]; 3]], placement: [[f32; 4]; 3], projection: Mat4) -> f32 {
+    let project = |bone: &[[f32; 4]; 3]| {
+        let point = [bone[0][3], bone[1][3], bone[2][3]];
+        let row = |row: [f32; 4]| row[0] * point[0] + row[1] * point[1] + row[2] * point[2] + row[3];
+        let [x, y, z] = placement.map(row);
+        let clip = projection * glam::Vec4::new(x, y, z, 1.0);
+        (clip.w > 0.05 && clip.is_finite()).then(|| glam::Vec2::new(clip.x, clip.y) / clip.w)
+    };
+    let (mut sum, mut count) = (0.0, 0.0);
+    for (before, after) in before.iter().zip(after) {
+        // Hidden bones are scaled to nothing and say nothing of the pose.
+        if after.iter().all(|row| row[..3].iter().all(|value| value.abs() <= 1e-4)) {
+            continue;
+        }
+        if let (Some(before), Some(after)) = (project(before), project(after)) {
+            sum += before.distance(after);
+            count += 1.0;
+        }
+    }
+    if count > 0.0 { sum / count } else { 0.0 }
+}
+
+/// How far the instances' origins moved across the screen since the last frame, the largest of them, in normalised
+/// device units. A different instance count has no last frame to compare, so it counts as no jump.
+pub(super) fn placement_jump(
+    last: &[[[f32; 4]; 3]],
+    now: &[render_model::ActorGpuInstance],
+    projection: Mat4,
+) -> f32 {
+    if last.len() != now.len() {
+        return 0.0;
+    }
+    let origin = |rows: &[[f32; 4]; 3]| {
+        let clip = projection * glam::Vec4::new(rows[0][3], rows[1][3], rows[2][3], 1.0);
+        (clip.w > 0.05 && clip.is_finite()).then(|| glam::Vec2::new(clip.x, clip.y) / clip.w)
+    };
+    last.iter()
+        .zip(now)
+        .filter_map(|(before, after)| Some(origin(before)?.distance(origin(&after.world_from_actor)?)))
+        .fold(0.0, f32::max)
+}
+
+/// Poses the rig as of now and as of the last frame for the blur's copies, and binds them in place of the tick pair.
+pub(super) fn prepare_blur_pose(
+    gpu: &mut HandRigGpu,
+    device: &RenderDevice,
+    uploads: &crate::upload_staging::FrameUploads<'_>,
+    cache: &PipelineCache,
+    frame: &HandRigFrame,
+    projection: Mat4,
+) {
+    gpu.blur.group = None;
+    let rig = &frame.rig;
+    let Some(instance) = rig.instances.first() else {
+        return;
+    };
+    if rig.previous_bones.len() != rig.current_bones.len() || rig.previous_bones.is_empty() {
+        return;
+    }
+    let tick = instance.partial_tick.clamp(0.0, 1.0);
+    let now: Vec<[[f32; 4]; 3]> = rig
+        .previous_bones
+        .iter()
+        .zip(rig.current_bones.iter())
+        .map(|(previous, current)| {
+            std::array::from_fn(|row| std::array::from_fn(|column| previous[row][column] + (current[row][column] - previous[row][column]) * tick))
+        })
+        .collect();
+    // A different rig (a new item, a reset) has no last pose to come from, so the copies sit on the current one.
+    let held = (gpu.blur.last_geometry == Some(rig.geometry_revision) && gpu.blur.last_pose.len() == now.len())
+        .then(|| std::mem::take(&mut gpu.blur.last_pose))
+        // A pose that jumped across the screen in one frame, such as an item being raised, was not moving through the
+        // frames between: blurring across the jump would only fade the item between its two places.
+        .filter(|last| pose_jump(last, &now, instance.world_from_actor, projection) < MAX_POSE_JUMP)
+        .filter(|_| placement_jump(&gpu.blur.last_rows, &rig.instances, projection) < MAX_POSE_JUMP);
+    let jumped = held.is_none();
+    let last = held.unwrap_or_else(|| now.clone());
+    gpu.blur.last_geometry = Some(rig.geometry_revision);
+    let compact = !gpu.layout.entries.iter().any(|entry| entry.binding == 5);
+    let streams: Vec<Vec<u8>> = if compact {
+        vec![[bytemuck::cast_slice::<_, u8>(&last), bytemuck::cast_slice::<_, u8>(&now)].concat()]
+    } else {
+        vec![bytemuck::cast_slice::<_, u8>(&last).to_vec(), bytemuck::cast_slice::<_, u8>(&now).to_vec()]
+    };
+    gpu.blur.last_pose = now;
+    for (index, bytes) in streams.iter().enumerate() {
+        if gpu.blur.bones[index].as_ref().is_none_or(|buffer| buffer.size() != bytes.len() as u64) {
+            gpu.blur.bones[index] = crate::gpu_allocation::buffer_with_data(
+                device,
+                &uploads.queue,
+                "first-person rig blur bones",
+                bytes,
+                BufferUsages::STORAGE,
+            );
+        } else if let Some(buffer) = &gpu.blur.bones[index] {
+            uploads.write(buffer, 0, bytes);
+        }
+    }
+    let [first, second] = &gpu.blur.bones;
+    let (Some(previous), current) = (first.as_ref(), if compact { first.as_ref() } else { second.as_ref() }) else {
+        return;
+    };
+    let Some(current) = current else {
+        return;
+    };
+    gpu.blur.group = rig_bind_group(gpu, device, cache, previous, current);
+    // Where each instance sat last frame, for the copies to slide from; a reset leaves them where they are now.
+    let rows_now: Vec<[[f32; 4]; 3]> = rig.instances.iter().map(|instance| instance.world_from_actor).collect();
+    let rows_last = if jumped || gpu.blur.last_rows.len() != rows_now.len() {
+        rows_now.clone()
+    } else {
+        std::mem::take(&mut gpu.blur.last_rows)
+    };
+    gpu.blur.last_rows = rows_now;
+    let bytes: &[u8] = bytemuck::cast_slice(&rows_last);
+    if bytes.is_empty() {
+        gpu.blur.group = None;
+        return;
+    }
+    if gpu.blur.last_rows_buffer.as_ref().is_none_or(|buffer| buffer.size() != bytes.len() as u64) {
+        gpu.blur.last_rows_buffer = crate::gpu_allocation::buffer_with_data(
+            device,
+            &uploads.queue,
+            "first-person rig blur last placement",
+            bytes,
+            BufferUsages::STORAGE,
+        );
+    } else if let Some(buffer) = &gpu.blur.last_rows_buffer {
+        uploads.write(buffer, 0, bytes);
+    }
+    let Some(placements) = gpu.blur.last_rows_buffer.as_ref() else {
+        gpu.blur.group = None;
+        return;
+    };
+    gpu.blur.subframe_group = Some(device.create_bind_group(
+        "first-person rig subframe",
+        &cache.get_bind_group_layout(&gpu.blur.subframe_layout),
+        &[
+            BindGroupEntry {
+                binding: 0,
+                resource: bevy::render::render_resource::BindingResource::Buffer(bevy::render::render_resource::BufferBinding {
+                    buffer: &gpu.blur.uniform,
+                    offset: 0,
+                    size: BufferSize::new(16),
+                }),
+            },
+            BindGroupEntry { binding: 1, resource: placements.as_entire_binding() },
+        ],
     ));
 }
 

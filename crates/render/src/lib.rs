@@ -74,6 +74,7 @@ mod material_shader_tests;
 mod mod_render;
 
 pub use mod_render::{ModPassLabel, ModRenderPlugin};
+pub mod frame_blend;
 pub mod motion_blur;
 mod nametag_render;
 

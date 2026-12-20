@@ -860,3 +860,43 @@ fn bedrock_sdr_hands_use_gamma_blending_independently_of_java_and_hdr() {
     }
     assert_eq!(created, 2);
 }
+
+/// The blur's accumulation variant composes with every other flag combination the rig draws with, and adds the
+/// subframe offset binding the plain draw does not have.
+#[test]
+fn the_blur_variant_of_the_rig_shader_validates_alongside_the_plain_one() {
+    let source = crate::shader_safety::from_actor_wesl(
+        include_str!("../hand_rig.wesl"),
+        "hand_rig.wesl",
+        render_model::ACTOR_GPU_INSTANCE_WORDS,
+        render_model::ACTOR_RIG_VERTEX_WORDS,
+    );
+    let bevy::shader::Source::Wesl(source) = source.source else {
+        panic!("hand source is WESL");
+    };
+    for flags in [&["COMPACT_BONES"][..], &["COMPACT_BONES", "ACCUMULATE"], &["ACCUMULATE", "ENCODED_HAND_COLOR"], &[]] {
+        let wgsl = crate::shader_source::standalone(&source, flags);
+        let module = naga::front::wgsl::parse_str(&wgsl).unwrap_or_else(|error| panic!("{flags:?} parses: {error}"));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|error| panic!("{flags:?} validates: {error:?}"));
+        let has_subframe = module.global_variables.iter().any(|(_, global)| global.name.as_deref() == Some("subframe"));
+        assert_eq!(has_subframe, flags.contains(&"ACCUMULATE"), "{flags:?}");
+    }
+}
+
+/// A pose that stays put measures as no jump; one carried across the screen measures as a large one, and bones scaled
+/// to nothing never count.
+#[test]
+fn a_pose_jump_is_measured_on_screen_and_ignores_hidden_bones() {
+    let projection = Mat4::perspective_infinite_reverse_rh(1.2, 1.0, 0.05);
+    let placement = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -1.0]];
+    let bone = |x: f32| [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+    let hidden = [[0.0, 0.0, 0.0, 0.0]; 3];
+    let rest = [bone(0.0), hidden];
+    assert_eq!(gpu::pose_jump(&rest, &rest, placement, projection), 0.0);
+    let moved = [bone(5.0), hidden];
+    assert!(gpu::pose_jump(&rest, &moved, placement, projection) > 0.7);
+    let hidden_moves = [bone(0.0), [[0.0; 4]; 3]];
+    assert_eq!(gpu::pose_jump(&rest, &hidden_moves, placement, projection), 0.0);
+}

@@ -254,6 +254,7 @@ fn particle_sprite_edges_survive_mesh_projection_until_fragment_sampling() {
         uv: [0.25, 0.5, 16.0 / 1024.0, 16.0 / 1024.0],
         texture_bounds: [0.25, 0.5, 16.0 / 1024.0, 16.0 / 1024.0],
         color: [1.0; 4],
+        motion: [0.0; 4],
     };
     let mesh = particle_mesh(
         &particles::DrawLists {

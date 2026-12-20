@@ -53,7 +53,7 @@ pub const CONTROLS: [Control; 56] = [
     Control { id: "fx_tint_on", label: "Damage tint", help: "Flashes the edges of the screen when you are hurt.", section: "Damage tint", kind: Kind::Toggle },
     Control { id: "fx_tint_strength", label: "Strength (%)", help: "", section: "Damage tint", kind: slider(10.0, 100.0, 5.0) },
     Control { id: "fx_tint_color", label: "Colour", help: "", section: "Damage tint", kind: Kind::Choice },
-    Control { id: "fx_blur_on", label: "Motion blur", help: "The game's own motion blur, switched on and set by this strength.", section: "Motion blur", kind: Kind::Toggle },
+    Control { id: "fx_blur_on", label: "Motion blur", help: "Blends each frame with the one before it, hand and held item included.", section: "Motion blur", kind: Kind::Toggle },
     Control { id: "fx_blur_strength", label: "Strength (%)", help: "", section: "Motion blur", kind: slider(10.0, 100.0, 5.0) },
     Control { id: "fx_vig_on", label: "Vignette", help: "Darkens, or tints, the corners of the screen.", section: "Vignette", kind: Kind::Toggle },
     Control { id: "fx_vig_strength", label: "Strength (%)", help: "How much of the colour the corners show.", section: "Vignette", kind: slider(0.0, 100.0, 5.0) },
@@ -394,7 +394,7 @@ fn effect(uv: vec2<f32>) -> vec3<f32> {
 }
 "#;
 
-/// Motion blur: not drawn here. The host sets the game's own blur to the shutter angle `param(0)` asks for.
+/// Motion blur: not drawn here. The host blends each frame with the one before it, keeping the share `param(0)` asks for.
 const BLUR: &str = r#"
 fn effect(uv: vec2<f32>) -> vec3<f32> {
     let span = vec2<f32>(param(0u), param(1u));

@@ -32,6 +32,24 @@ const SHADER: Handle<Shader> = uuid_handle!("084d4ee2-222c-4990-9c05-e303b8e8081
 const MSAA_SHADER: Handle<Shader> = uuid_handle!("935fcd71-f7d0-43b9-9b70-374366e0b3c3");
 
 /// Installs the effect's pipelines; graph nodes and per-view allocations exist only while enabled.
+/// How far the camera's own turn moved the view across the screen over the last exposure, in normalised device
+/// units pointing back along its path. The first-person rig is fixed to the camera, so its blur trail needs this.
+#[derive(bevy::prelude::Resource, Default, Clone, Copy)]
+pub(crate) struct HandViewShift(pub bevy::math::Vec2);
+
+/// How many rendered frames a view's blur exposure spans, the longer of its velocity blur's and a mod's frame
+/// average's, which is how far back a first-person or particle blur smears a thing along its own motion. Zero
+/// without a blur.
+pub(crate) fn exposure_in_frames(
+    velocity: Option<&CameraMotionBlur>,
+    average: Option<&render_scene::FrameBlend>,
+) -> f32 {
+    let velocity = velocity.map_or((0.0, 0.0), |blur| (blur.exposure_seconds, blur.delta_seconds));
+    let average = average.map_or((0.0, 0.0), |blend| (blend.exposure_seconds, blend.delta_seconds));
+    let (exposure, frame) = if average.0 > velocity.0 { average } else { velocity };
+    if exposure > 1e-5 && frame > 1e-4 { exposure / frame } else { 0.0 }
+}
+
 pub struct CameraMotionBlurPlugin;
 
 impl Plugin for CameraMotionBlurPlugin {
@@ -47,6 +65,7 @@ impl Plugin for CameraMotionBlurPlugin {
         });
         crate::pipeline_warmup::register::<pipeline::BlurPipeline>(app);
         app.sub_app_mut(RenderApp)
+            .init_resource::<HandViewShift>()
             .add_systems(ExtractSchedule, extract_settings)
             .add_systems(RenderStartup, pipeline::init)
             .add_systems(

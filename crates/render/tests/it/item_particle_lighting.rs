@@ -108,6 +108,7 @@ fn items_and_particles_compose_native_rgb_in_darkness_and_daylight() {
     ] {
         let table = inputs.build();
         let lightmap = gpu.lightmap(bytemuck::cast_slice(&table));
+        let no_blur = gpu.buffer(bytemuck::cast_slice(&[0.0f32; 4]), wgpu::BufferUsages::UNIFORM);
         for (block, sky) in [(0_u8, 0_u8), (0, 15), (10, 0), (15, 15)] {
             let light = native_light(&table, block, sky);
             for (particle, lit) in [(false, true), (true, true), (true, false)] {
@@ -150,6 +151,7 @@ fn items_and_particles_compose_native_rgb_in_darkness_and_daylight() {
                     uv: [0.0, 0.0, 1.0, 1.0],
                     texture_bounds: [0.0; 4],
                     color: TINT,
+                    motion: [0.0; 4],
                 };
                 let records =
                     gpu.buffer(bytemuck::cast_slice(&[record]), wgpu::BufferUsages::STORAGE);
@@ -187,6 +189,10 @@ fn items_and_particles_compose_native_rgb_in_darkness_and_daylight() {
                             wgpu::BindGroupEntry {
                                 binding: 3,
                                 resource: wgpu::BindingResource::Sampler(&sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 4,
+                                resource: no_blur.as_entire_binding(),
                             },
                             wgpu::BindGroupEntry {
                                 binding: 20,
@@ -341,6 +347,7 @@ fn particle_uvs_clamp_inside_their_texture_without_sampling_adjacent_atlas_sprit
     );
     let atlas = texture.create_view(&Default::default());
     let sampler = gpu.device.create_sampler(&Default::default());
+    let no_blur = gpu.buffer(bytemuck::cast_slice(&[0.0f32; 4]), wgpu::BufferUsages::UNIFORM);
     for (u, v, clamped, expected) in [
         (0.375, 0.375, true, [255, 0, 0, 255]),
         (0.375, 0.625, true, [0, 255, 0, 255]),
@@ -361,6 +368,7 @@ fn particle_uvs_clamp_inside_their_texture_without_sampling_adjacent_atlas_sprit
             } else {
                 [0.0; 4]
             },
+            motion: [0.0; 4],
         };
         let records = gpu.buffer(bytemuck::cast_slice(&[record]), wgpu::BufferUsages::STORAGE);
         let bindings = [
@@ -379,6 +387,10 @@ fn particle_uvs_clamp_inside_their_texture_without_sampling_adjacent_atlas_sprit
             wgpu::BindGroupEntry {
                 binding: 3,
                 resource: wgpu::BindingResource::Sampler(&sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: no_blur.as_entire_binding(),
             },
             wgpu::BindGroupEntry {
                 binding: 20,

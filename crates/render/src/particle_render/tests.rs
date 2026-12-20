@@ -944,3 +944,14 @@ fn particle_systems_idle_only_once_uploads_retention_and_pending_draws_settle() 
         "a pending draw still needs the queue to expire it"
     );
 }
+
+#[test]
+fn particles_smear_across_the_longer_of_the_two_blur_exposures() {
+    use crate::motion_blur::exposure_in_frames;
+    use render_scene::{CameraMotionBlur, FrameBlend};
+    assert_eq!(exposure_in_frames(None, None), 0.0);
+    let velocity = CameraMotionBlur { exposure_seconds: 0.01, samples: 8, reset_epoch: 0, delta_seconds: 0.02 };
+    let average = FrameBlend { exposure_seconds: 0.03, delta_seconds: 0.02, reset_epoch: 0 };
+    assert!((exposure_in_frames(Some(&velocity), None) - 0.5).abs() < 1e-5);
+    assert!((exposure_in_frames(Some(&velocity), Some(&average)) - 1.5).abs() < 1e-5);
+}

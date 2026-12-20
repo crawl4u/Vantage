@@ -16,6 +16,9 @@ struct Exposure {
 
 const TILE_SIZE: i32 = MOTION_TILE_SIZE;
 const MAX_BLUR_SPEED: f32 = f32(TILE_SIZE * 2);
+// The camera's own streak may run longer than actor streaks, which are bounded by the tile search reach. A fast
+// side-to-side swing moves hundreds of pixels a frame; a short cap would leave it looking stepped.
+const MAX_SURFACE_BLUR: f32 = 192.0;
 const MIN_BLUR_SPEED: f32 = 0.5;
 
 // Multisampled views resolve actor motion across covered samples, including silhouette cutouts.
@@ -219,13 +222,19 @@ fn vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
 }
 
+// A fixed per-pixel offset inside each tap's slice of the streak. Without it every pixel samples the same few
+// positions and a fast swing shows as separate stepped copies; with it the steps melt into an even smear.
+fn tap_jitter(position: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(position, vec2<f32>(0.06711056, 0.00583715))));
+}
+
 // Gather the destination surface's own motion while protecting stationary actor samples.
 fn surface_gather(position: vec2<f32>, velocity: vec2<f32>, base: vec4<f32>) -> vec4<f32> {
     let speed = length(velocity);
     if speed < MIN_BLUR_SPEED {
         return base;
     }
-    let bounded = velocity * min(1.0, MAX_BLUR_SPEED / speed);
+    let bounded = velocity * min(1.0, MAX_SURFACE_BLUR / speed);
     let dimensions = vec2<f32>(textureDimensions(scene));
     let lower = exposure.viewport.xy + vec2<f32>(0.5);
     let upper = exposure.viewport.xy + exposure.viewport.zw - vec2<f32>(0.5);
@@ -233,7 +242,7 @@ fn surface_gather(position: vec2<f32>, velocity: vec2<f32>, base: vec4<f32>) -> 
     var color = vec4<f32>(0.0);
     var accepted = 0u;
     for (var i = 0u; i < count; i++) {
-        let step = f32(i) / f32(count - 1u) - 0.5;
+        let step = (f32(i) + tap_jitter(position)) / f32(count) - 0.5;
         let sample_position = clamp(position + bounded * step, lower, upper);
         if stationary_actor_in_footprint(sample_position) {
             continue;
@@ -302,7 +311,7 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let count = u32(exposure.strength.y);
     var color = vec4<f32>(0.0);
     for (var i = 0u; i < count; i++) {
-        let step = f32(i) / f32(count - 1u) - 0.5;
+        let step = (f32(i) + tap_jitter(position.xy)) / f32(count) - 0.5;
         let sample_position = clamp(position.xy + neighbour * step, lower, upper);
         color += spreading_sample(sample_position, position.xy, z, background);
     }

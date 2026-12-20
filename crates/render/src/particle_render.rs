@@ -112,6 +112,7 @@ impl Plugin for ParticleRenderPlugin {
                 Render,
                 (
                     prepare_particle_resources.in_set(RenderSystems::PrepareResources),
+                    prepare_particle_blur.in_set(RenderSystems::PrepareResources),
                     prepare_particle_bind_group.in_set(RenderSystems::PrepareBindGroups),
                     queue_particles
                         .in_set(crate::world_passes::WorldPassSystems)
@@ -167,6 +168,9 @@ pub(crate) struct ParticleGpu {
     blend_range: Range<u32>,
     add_range: Range<u32>,
     bind_group: Option<BindGroup>,
+    /// How many frames of its own motion each blended particle smears across; zero draws particles as they are.
+    blur: Buffer,
+    blur_frames: f32,
     bound: (Option<BufferId>, Option<BufferId>, u64),
     atlas: atlas::AtlasUpload,
 }
@@ -201,6 +205,13 @@ fn init_particle_gpu(mut commands: Commands, render_device: Res<RenderDevice>) {
         buffer: None,
         capacity: 0,
         instance_upload: default(),
+        blur: render_device.create_buffer(&bevy::render::render_resource::BufferDescriptor {
+            label: Some("particle blur"),
+            size: 16,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }),
+        blur_frames: 0.0,
         opaque_range: 0..0,
         blend_range: 0..0,
         add_range: 0..0,
@@ -363,6 +374,16 @@ impl FromWorld for ParticlePipeline {
                     ty: BindingType::Sampler(SamplerBindingType::Filtering),
                     count: None,
                 },
+                BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: ShaderStages::VERTEX_FRAGMENT,
+                    ty: BindingType::Buffer {
+                        ty: BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: BufferSize::new(16),
+                    },
+                    count: None,
+                },
             ],
         );
         let descriptor = RenderPipelineDescriptor {
@@ -449,6 +470,26 @@ impl Specializer<RenderPipeline> for ParticleSpecializer {
     }
 }
 
+/// Hands the particle shader how far to smear each blended particle along its own motion.
+fn prepare_particle_blur(
+    views: Query<(Option<&render_scene::CameraMotionBlur>, Option<&render_scene::FrameBlend>)>,
+    mut gpu: ResMut<ParticleGpu>,
+    queue: Res<RenderQueue>,
+) {
+    let frames = views
+        .iter()
+        .map(|(velocity, average)| crate::motion_blur::exposure_in_frames(velocity, average))
+        .fold(0.0, f32::max)
+        .min(MAX_PARTICLE_BLUR_FRAMES);
+    if gpu.blur_frames != frames {
+        queue.write_buffer(&gpu.blur, 0, bytemuck::cast_slice(&[frames, 0.0, 0.0, 0.0]));
+        gpu.blur_frames = frames;
+    }
+}
+
+/// The most frames of its own motion a particle is smeared across, so a stalled frame never streaks it across the view.
+const MAX_PARTICLE_BLUR_FRAMES: f32 = 2.0;
+
 fn prepare_particle_bind_group(
     render_device: Res<RenderDevice>,
     pipeline_cache: Res<PipelineCache>,
@@ -495,6 +536,10 @@ fn prepare_particle_bind_group(
             BindGroupEntry {
                 binding: 3,
                 resource: BindingResource::Sampler(&gpu.sampler),
+            },
+            BindGroupEntry {
+                binding: 4,
+                resource: gpu.blur.as_entire_binding(),
             },
         ],
     );

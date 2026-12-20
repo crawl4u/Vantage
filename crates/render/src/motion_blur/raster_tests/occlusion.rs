@@ -361,7 +361,7 @@ fn world_camera_blur_is_independent_of_distant_stationary_actor_availability() {
             [0, 128, 0, 255]
         }
     });
-    let uniform = exposure(Mat4::from_translation(Vec3::new(0.5, 0.0, 0.0)));
+    let uniform = exposure(Mat4::from_translation(Vec3::new(0.1, 0.0, 0.0)));
     let z = projection().project_point3(Vec3::new(0.0, 0.0, -4.0)).z;
     for &samples in &raster.depth_samples {
         let draw = |actor| {

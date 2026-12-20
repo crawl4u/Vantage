@@ -40,6 +40,7 @@ use {
 };
 
 pub(crate) mod bindings;
+mod blur;
 mod erase;
 mod gpu;
 pub(crate) mod node;

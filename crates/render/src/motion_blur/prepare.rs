@@ -98,7 +98,9 @@ pub(super) fn prepare_views(
     mut views: Views,
     removed: RemovedViews,
     mut failed: Local<FailedRequests<Extent3d>>,
+    hand_shift: Option<ResMut<super::HandViewShift>>,
 ) {
+    let mut shift = bevy::math::Vec2::ZERO;
     for entity in &removed {
         commands.entity(entity).remove::<BlurView>();
     }
@@ -156,6 +158,7 @@ pub(super) fn prepare_views(
                 &actors,
                 enhanced.is_some(),
                 &neutral_motion,
+                &mut shift,
             );
             commands.entity(entity).insert(new_view);
             continue;
@@ -178,7 +181,11 @@ pub(super) fn prepare_views(
             &actors,
             enhanced.is_some(),
             &neutral_motion,
+            &mut shift,
         );
+    }
+    if let Some(mut published) = hand_shift {
+        published.0 = shift;
     }
 }
 
@@ -200,6 +207,7 @@ fn update(
     actors: &ActorResources,
     enhanced: bool,
     neutral_motion: &TextureView,
+    hand_shift: &mut bevy::math::Vec2,
 ) {
     crate::actor_render::motion::prepare(
         &mut state.actors,
@@ -230,6 +238,13 @@ fn update(
     }
     uniform.strength.z = if state.actors.is_some() { 1.0 } else { 0.0 };
     state.active = uniform.strength.x > 0.0;
+    if state.active {
+        // A point at infinity straight ahead, followed back to where the previous frame saw it.
+        let before = uniform.previous_clip_from_clip * bevy::math::Vec4::new(0.0, 0.0, 0.0, 1.0);
+        if before.w.abs() > f32::EPSILON {
+            *hand_shift = bevy::math::Vec2::new(before.x, before.y) / before.w * uniform.strength.x;
+        }
+    }
     if state.last_uniform != Some(uniform) {
         queue.profiled_write_buffer(&state.uniform, 0, bytemuck::bytes_of(&uniform));
         state.last_uniform = Some(uniform);

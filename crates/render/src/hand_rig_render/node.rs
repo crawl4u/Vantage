@@ -67,6 +67,9 @@ pub(crate) fn hand_rig<const AFTER_PACK: bool>(
     let encoded = gpu.uniforms.as_ref().is_some_and(|(_, light)| {
         super::bindings::hand_uses_encoded_color(light, !scene_target.format().is_srgb())
     });
+    if blurred(world, gpu, cache, lightmap, target, scene_target, encoded, context) {
+        return Ok(());
+    }
     let final_world_draw =
         !encoded && !(render_model::enhanced_rendering_enabled() && enhanced) && msaa.samples() > 1;
     // While the erase pipeline compiles, the attachment is cleared and discarded as before.
@@ -104,4 +107,95 @@ pub(crate) fn hand_rig<const AFTER_PACK: bool>(
     }
     depth.cleared.record(erase.is_some());
     Ok(())
+}
+
+/// Draws the rig as the average of its poses across the exposure when a blur is asked for; false when the plain draw
+/// should run instead (no blur, or its resources are not ready).
+#[expect(clippy::too_many_arguments, reason = "the pass needs the rig, lighting and scene resources together")]
+fn blurred(
+    world: &World,
+    gpu: &HandRigGpu,
+    cache: &PipelineCache,
+    lightmap: &crate::lighting::LightmapGpu,
+    target: &ViewTarget,
+    scene_target: &crate::scene_target::SceneTarget,
+    encoded: bool,
+    context: &mut RenderContext,
+) -> bool {
+    use super::blur::{HandBlurGpu, SUBFRAMES};
+    use bevy::render::render_resource::{LoadOp, Operations, RenderPassColorAttachment, StoreOp};
+    let blur = &gpu.blur;
+    let (Some((accumulate, add, composite)), Some(layer), Some(subframes), Some(posed)) =
+        (blur.pipelines, &blur.layer, &blur.subframe_group, &blur.group)
+    else {
+        return false;
+    };
+    let (Some(accumulate), Some(add), Some(composite)) =
+        (cache.get_render_pipeline(accumulate), cache.get_render_pipeline(add), cache.get_render_pipeline(composite))
+    else {
+        return false;
+    };
+    let share = 1.0 / SUBFRAMES as f32;
+    for index in 0..SUBFRAMES {
+        let copy = [Some(RenderPassColorAttachment {
+            view: &layer.scratch_view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: Operations { load: LoadOp::Clear(wgpu::Color::TRANSPARENT), store: StoreOp::Store },
+        })];
+        let mut pass = context.begin_tracked_render_pass(RenderPassDescriptor {
+            label: Some("first-person rig blur copy"),
+            color_attachments: &copy,
+            depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                view: &layer.depth_view,
+                depth_ops: Some(Operations { load: LoadOp::Clear(0.0), store: StoreOp::Discard }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: (index == 0)
+                .then(|| crate::gpu_timing::render_pass_timestamps(world, render_scene::RuntimeStage::GpuHand))
+                .flatten(),
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_render_pipeline(accumulate);
+        pass.set_bind_group(0, posed, &[]);
+        pass.set_bind_group(1, &lightmap.bind_group, &[]);
+        pass.set_bind_group(2, subframes, &[HandBlurGpu::offset(index)]);
+        pass.draw(0..gpu.maximum_vertex_count, 0..gpu.instance_count.max(1));
+        drop(pass);
+        let average = [Some(RenderPassColorAttachment {
+            view: &layer.view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: Operations {
+                load: if index == 0 { LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { LoadOp::Load },
+                store: StoreOp::Store,
+            },
+        })];
+        let mut pass = context.begin_tracked_render_pass(RenderPassDescriptor {
+            label: Some("first-person rig blur add"),
+            color_attachments: &average,
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_render_pipeline(add);
+        pass.set_bind_group(0, &layer.scratch_group, &[]);
+        pass.set_blend_constant(LinearRgba::new(share, share, share, share));
+        pass.draw(0..3, 0..1);
+    }
+    let attachments = [Some(scene_target.color_attachment(target, encoded))];
+    let mut pass = context.begin_tracked_render_pass(RenderPassDescriptor {
+        label: Some("first-person rig blur composite"),
+        color_attachments: &attachments,
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_render_pipeline(composite);
+    pass.set_bind_group(0, &layer.composite_group, &[]);
+    pass.draw(0..3, 0..1);
+    true
 }

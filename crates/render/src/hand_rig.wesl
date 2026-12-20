@@ -61,6 +61,13 @@ fn current_bone(index: u32) -> BoneMatrix {
 @group(0) @binding(12) var item_glint: texture_2d<f32>;
 @group(0) @binding(13) var glint_sampler: sampler;
 
+// Motion blur draws the rig several times across the exposure; each draw poses it `x` frames back and slides it `zw` across the screen.
+@if(ACCUMULATE)
+@group(2) @binding(0) var<uniform> subframe: vec4<f32>;
+// Where each instance sat last frame; the copies slide between that and the current placement.
+@if(ACCUMULATE)
+@group(2) @binding(1) var<storage, read> last_placement: array<BoneMatrix>;
+
 struct VertexOutput {
     // Invariant so the depth erase, a separate pipeline, rasterizes exactly the draw's samples.
     @builtin(position) @invariant position: vec4<f32>,
@@ -140,7 +147,10 @@ fn hand_vertex(
     let current_bone_base = instance_words[instance_base + 13u];
     let geometry_id = instance_words[instance_base + 14u];
     let texture_layer = instance_words[instance_base + 15u];
-    let partial_tick = clamp(word_f32(instance_base + 16u), 0.0, 1.0);
+    var partial_tick = clamp(word_f32(instance_base + 16u), 0.0, 1.0);
+    // Blur copies pose the rig between the last frame's pose (bound as previous) and this one's (as current), `x` frames
+    // back from now; beyond one frame the motion continues backwards.
+    @if(ACCUMULATE) { partial_tick = 1.0 - subframe.x; }
     let span = geometry_spans[geometry_id];
 
     var out: VertexOutput;
@@ -178,9 +188,16 @@ fn hand_vertex(
     );
     let bone_index = vertex_words[vertex_base + 10u];
     let posed = posed_point(previous_bones[previous_bone_base + bone_index], current_bone(current_bone_base + bone_index), local, partial_tick);
-    let placement = BoneMatrix(instance_row(instance_base, 0u), instance_row(instance_base, 1u), instance_row(instance_base, 2u));
+    var placement = BoneMatrix(instance_row(instance_base, 0u), instance_row(instance_base, 1u), instance_row(instance_base, 2u));
+    @if(ACCUMULATE) {
+        let last = last_placement[instance_index];
+        let back = clamp(subframe.x, 0.0, 1.0);
+        placement = BoneMatrix(mix(placement.row_0, last.row_0, back), mix(placement.row_1, last.row_1, back), mix(placement.row_2, last.row_2, back));
+    }
     let world = vec4(placed_point(placement, posed), 1.0);
     out.position = view.clip_from_hand * world;
+    // The camera's own turn over the exposure moves the whole view; copies slide by `zw` (screen units) to show it.
+    @if(ACCUMULATE) { out.position = vec4(out.position.xy + subframe.zw * out.position.w, out.position.zw); }
     if (hand_light.java_lights[0].w != 0.0) {
         let previous_matrix = previous_bones[previous_bone_base + bone_index];
         let current_matrix = current_bone(current_bone_base + bone_index);
@@ -261,11 +278,12 @@ fn hand_fragment(input: VertexOutput, @builtin(front_facing) front: bool) -> @lo
     if native && !blend {
         gamma = round(gamma * 255.0) / 255.0;
     }
-@if(ENCODED_HAND_COLOR) return vec4(gamma, select(1.0, color.a, blend));
-    @if(!ENCODED_HAND_COLOR) {
-        let lit = tint_to_linear(vec4(gamma, 1.0)).rgb;
-        return vec4(lit, select(1.0, color.a, blend));
-    }
+    var shown = gamma;
+    @if(!ENCODED_HAND_COLOR) { shown = tint_to_linear(vec4(gamma, 1.0)).rgb; }
+    let alpha = select(1.0, color.a, blend);
+    // Each copy draws into a premultiplied scratch layer, where translucent parts blend over what is behind them as in the plain draw.
+    @if(ACCUMULATE) { return vec4(shown * alpha, alpha); }
+    return vec4(shown, alpha);
 }
 
 // The depth erase after the hand draw: every sample the draw covered, without its discards,
