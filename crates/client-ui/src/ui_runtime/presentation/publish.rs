@@ -51,6 +51,7 @@ pub fn capture_hud_frame(
     presentation_changed |= presentation.capture_local_player_identity(
         world.map(|world| world.local_player()),
         runtime.session_id(),
+        runtime.chat_source_name(),
     );
     let mut runtime_changed = runtime.sync_anvil_name(player_runtime);
     runtime_changed |= observe_storage_block(runtime, player_runtime, world);

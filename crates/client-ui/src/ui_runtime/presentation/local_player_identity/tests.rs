@@ -156,7 +156,7 @@ fn local_player_identity_skin_changes_replace_rendered_face_and_preserve_hat() {
     let mut presentation = presentation();
     let runtime = UiRuntime::new(1);
     let mut world = profile_world(1, "First", PlayerSkin::Standard(skin(FACE)));
-    presentation.capture_local_player_identity(Some(world.local_player_ui()), 1);
+    presentation.capture_local_player_identity(Some(world.local_player_ui()), 1, "");
     let first = draw(&mut presentation, &runtime);
     assert!(contains(&first, FACE));
     assert!(contains(&first, HAT));
@@ -169,7 +169,7 @@ fn local_player_identity_skin_changes_replace_rendered_face_and_preserve_hat() {
         presentation.mod_ui().mod_panel_state().unwrap().passes
     );
     world.sync_local_player_pose(&feed("First", PlayerSkin::Standard(skin(SECOND))));
-    presentation.capture_local_player_identity(Some(world.local_player_ui()), 1);
+    presentation.capture_local_player_identity(Some(world.local_player_ui()), 1, "");
     let second = draw(&mut presentation, &runtime);
     assert!(contains(&second, SECOND));
     assert!(contains(&second, HAT));
@@ -181,7 +181,7 @@ fn local_player_identity_missing_and_invalid_skins_render_only_neutral_fallback(
     let mut presentation = presentation();
     let runtime = UiRuntime::new(1);
     let valid = profile_world(1, "First", PlayerSkin::Standard(skin(FACE)));
-    presentation.capture_local_player_identity(Some(valid.local_player_ui()), 1);
+    presentation.capture_local_player_identity(Some(valid.local_player_ui()), 1, "");
     draw(&mut presentation, &runtime);
     for candidate in [
         None,
@@ -202,6 +202,7 @@ fn local_player_identity_missing_and_invalid_skins_render_only_neutral_fallback(
         presentation.capture_local_player_identity(
             candidate.as_ref().map(|stream| stream.local_player_ui()),
             1,
+            "",
         );
         let fallback = draw(&mut presentation, &runtime);
         assert!(contains(&fallback, NEUTRAL));
@@ -219,7 +220,7 @@ fn local_player_identity_world_and_session_changes_clear_old_portrait_and_name()
     let mut presentation = presentation();
     let mut runtime = UiRuntime::new(1);
     let first = profile_world(1, "First", PlayerSkin::Standard(skin(FACE)));
-    presentation.capture_local_player_identity(Some(first.local_player_ui()), 1);
+    presentation.capture_local_player_identity(Some(first.local_player_ui()), 1, "");
     draw(&mut presentation, &runtime);
     runtime.begin_session(2);
     let cleared = draw(&mut presentation, &runtime);
@@ -230,12 +231,12 @@ fn local_player_identity_world_and_session_changes_clear_old_portrait_and_name()
         identity::DEFAULT_NAME
     );
     let second = profile_world(2, "Second", PlayerSkin::Standard(skin(SECOND)));
-    presentation.capture_local_player_identity(Some(second.local_player_ui()), 2);
+    presentation.capture_local_player_identity(Some(second.local_player_ui()), 2, "");
     let replaced = draw(&mut presentation, &runtime);
     assert!(contains(&replaced, SECOND));
     assert!(!contains(&replaced, FACE));
     assert_eq!(presentation.local_player_identity.name(), "Second");
-    presentation.capture_local_player_identity(None, 2);
+    presentation.capture_local_player_identity(None, 2, "");
     let left_world = draw(&mut presentation, &runtime);
     assert!(contains(&left_world, NEUTRAL));
     assert!(!contains(&left_world, SECOND));
@@ -286,7 +287,7 @@ fn local_player_identity_never_uses_another_players_roster_profile() {
             Some(1),
         )
         .unwrap();
-    presentation.capture_local_player_identity(Some(world.local_player_ui()), 1);
+    presentation.capture_local_player_identity(Some(world.local_player_ui()), 1, "");
     let local = draw(&mut presentation, &runtime);
     assert!(contains(&local, FACE));
     assert!(!contains(&local, SECOND));
@@ -298,7 +299,7 @@ fn local_player_identity_never_uses_another_players_roster_profile() {
         .unwrap()
         .identity();
     let (_, allocation) = test_alloc::measure(|| {
-        presentation.capture_local_player_identity(Some(world.local_player_ui()), 1);
+        presentation.capture_local_player_identity(Some(world.local_player_ui()), 1, "");
         presentation.publish_local_player_identity(1);
     });
     assert_eq!(allocation.calls, 0);
@@ -316,9 +317,22 @@ fn local_player_identity_never_uses_another_players_roster_profile() {
         "Local",
         PlayerSkin::Unavailable(protocol::PlayerSkinUnavailable::InvalidDimensions),
     ));
-    presentation.capture_local_player_identity(Some(world.local_player_ui()), 1);
+    presentation.capture_local_player_identity(Some(world.local_player_ui()), 1, "");
     let neutral = draw(&mut presentation, &runtime);
     assert!(contains(&neutral, NEUTRAL));
     assert!(!contains(&neutral, SECOND));
     assert_painted_name(&presentation, identity::DEFAULT_NAME);
+}
+
+/// A server that lists the player with an empty name (the Hive) still gets the account's name and its skin's head.
+#[test]
+fn an_empty_listed_name_is_replaced_by_the_account_name() {
+    let mut presentation = presentation();
+    let runtime = UiRuntime::new(1);
+    let world = profile_world(1, "", PlayerSkin::Standard(skin(FACE)));
+    presentation.capture_local_player_identity(Some(world.local_player_ui()), 1, "Signed In");
+    assert_eq!(presentation.local_player_identity.name(), "Signed In");
+    assert!(contains(&draw(&mut presentation, &runtime), FACE));
+    presentation.capture_local_player_identity(Some(world.local_player_ui()), 1, "");
+    assert_eq!(presentation.local_player_identity.name(), "Player");
 }

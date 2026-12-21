@@ -120,6 +120,7 @@ pub fn capture_hud_frame_if_changed(
         presentation_changed |= presentation.capture_local_player_identity(
             world.map(|world| world.local_player()),
             runtime.session_id(),
+            runtime.chat_source_name(),
         );
         #[cfg(debug_assertions)]
         {

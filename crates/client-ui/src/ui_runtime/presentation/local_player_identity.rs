@@ -86,10 +86,21 @@ impl UiPresentationRuntime {
         &mut self,
         local: Option<client_world::ui_read::LocalPlayerUi<'_>>,
         session: u64,
+        account_name: &str,
     ) -> bool {
         let mut changed = false;
+        // A server may list the player with an empty name (the Hive does): the signed-in account's name stands in.
+        let named = |profile: &client_world::PlayerProfile| -> Option<Arc<str>> {
+            if !profile.username.trim().is_empty() {
+                Some(Arc::clone(&profile.username))
+            } else if !account_name.trim().is_empty() {
+                Some(Arc::from(account_name))
+            } else {
+                None
+            }
+        };
         // Mods granted account access read who is signed in; the host is told when it changes.
-        let account = local.as_ref().and_then(|local| local.profile().or_else(|| local.listed_profile())).filter(|p| !p.username.trim().is_empty()).map(|p| (Arc::clone(&p.username), Arc::clone(&p.xuid)));
+        let account = local.as_ref().and_then(|local| local.profile().or_else(|| local.listed_profile())).and_then(|p| named(p).map(|name| (name, Arc::clone(&p.xuid))));
         if account != self.local_player_identity.reported {
             mod_host::set_account(account.as_ref().map(|(name, xuid)| mod_host::AccountData {
                 display_name: name.to_string(),
@@ -103,8 +114,7 @@ impl UiPresentationRuntime {
         let menu_name = local
             .as_ref()
             .and_then(|local| local.profile().or_else(|| local.listed_profile()))
-            .map(|profile| Arc::clone(&profile.username))
-            .filter(|name| !name.trim().is_empty());
+            .and_then(named);
         if menu_name != self.local_player_identity.menu_name {
             self.local_player_identity.menu_name = menu_name;
             changed = true;
@@ -115,13 +125,11 @@ impl UiPresentationRuntime {
             let protocol::PlayerSkin::Standard(skin) = &profile.skin else {
                 return None;
             };
-            if profile.username.trim().is_empty() {
-                return None;
-            }
+            let name = named(profile)?;
             Some(Source {
                 session,
                 actor,
-                name: Arc::clone(&profile.username),
+                name,
                 skin: skin.clone(),
             })
         });
