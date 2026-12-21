@@ -119,12 +119,17 @@ impl AnimationViewMemo {
 }
 
 impl super::ActorPresentationState<'_, '_> {
+    /// Whether the player is looking through a spyglass.
+    pub(super) fn scoping(&self) -> bool {
+        self.fov_inputs.as_ref().is_some_and(|fov| fov.spyglass_hand_hidden)
+    }
+
     /// Keeps the hand's independent perspective through the world's portal projection.
     pub(super) fn hand_camera_fov(&self) -> Option<f32> {
         self.camera
             .single()
             .ok()
-            .and_then(|(_, projection)| crate::camera::first_person_hand_fov(projection))
+            .and_then(|(_, projection)| crate::camera::first_person_hand_fov(projection, self.settings.hand_fov_scale()))
     }
 
     /// Whether the world camera draws through a shader pack, whose shadow pass also needs the

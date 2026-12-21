@@ -176,6 +176,8 @@ pub struct View {
     pub fov_scale: f32,
     /// Look-sensitivity multiplier for `camera.set-view-scale`.
     pub look_scale: f32,
+    /// The secondary zoom is showing and asks for the HUD to be hidden.
+    pub hide_hud: bool,
 }
 
 impl View {
@@ -199,6 +201,9 @@ pub struct Input<'a> {
 
 pub struct Zoomer {
     helper: ZoomHelper,
+    /// The secondary zoom's own animation.
+    secondary: ZoomHelper,
+    secondary_on: bool,
     steps: u32,
     zooming: bool,
     /// Zoom switched on with the touch button (a button cannot be held).
@@ -207,7 +212,7 @@ pub struct Zoomer {
 
 impl Default for Zoomer {
     fn default() -> Self {
-        Self { helper: ZoomHelper::new(), steps: 0, zooming: false, touch: false }
+        Self { helper: ZoomHelper::new(), secondary: ZoomHelper::new(), secondary_on: false, steps: 0, zooming: false, touch: false }
     }
 }
 
@@ -238,15 +243,22 @@ impl Zoomer {
                     }
                 }
             }
+            if pressed(&keys.secondary) {
+                self.secondary_on = !self.secondary_on;
+            }
             if s.step_keys {
-                step_delta = i32::from(pressed(&keys.step_in)) - i32::from(pressed(&keys.step_out)) + input.scroll.clamp(-4, 4);
+                step_delta += i32::from(pressed(&keys.step_in)) - i32::from(pressed(&keys.step_out));
+            }
+            if s.scroll_zoom {
+                step_delta += input.scroll.clamp(-4, 4);
             }
         } else {
             self.zooming = false;
             self.touch = false;
+            self.secondary_on = false;
         }
         // At rest and not zooming: nothing to animate, nothing to send.
-        if !self.zooming && self.helper.at_rest() {
+        if !self.zooming && self.helper.at_rest() && !self.secondary_on && self.secondary.at_rest() {
             if !s.retain_zoom_steps {
                 self.steps = 0;
             }
@@ -270,7 +282,13 @@ impl Zoomer {
             }
             helper.reset();
         }
-        let divisor = helper.divisor(&p);
+        let primary = helper.divisor(&p);
+        // The secondary zoom animates on its own and the stronger of the two shows.
+        let sp = s.secondary_params();
+        self.secondary.tick(self.secondary_on, 0, seconds, &sp);
+        let secondary = self.secondary.divisor(&sp);
+        let divisor = primary.max(secondary);
+        let hide_hud = s.secondary_hide_hud && self.secondary.initial > 0.0;
 
         // Mouse sensitivity divided by lerp(relativeSensitivity, 1, divisor), as in MouseMixin.
         let sensitivity = (s.relative_sensitivity / 100.0).clamp(0.0, 1.0);
@@ -279,6 +297,7 @@ impl Zoomer {
             divisor,
             fov_scale: (1.0 / divisor).clamp(0.1, 1.0) as f32,
             look_scale: look.clamp(0.05, 1.0) as f32,
+            hide_hud,
         }
     }
 }
@@ -508,8 +527,9 @@ mod tests {
         frame(&mut z, &s, &["Minus"], &["KeyC"], true);
         assert_eq!(z.steps(), 1);
         s.step_keys = false;
+        s.scroll_zoom = false;
         frame(&mut z, &s, &["Equal"], &["KeyC"], true);
-        assert_eq!(z.steps(), 0, "no steps without the step keys");
+        assert_eq!(z.steps(), 0, "no steps without the step keys or the wheel");
     }
 
     #[test]
@@ -521,5 +541,52 @@ mod tests {
         assert!(z.zooming);
         tap(&mut z);
         assert!(!z.zooming);
+    }
+
+    #[test]
+    fn the_secondary_key_zooms_on_its_own_amount_and_hides_the_hud() {
+        let mut z = Zoomer::default();
+        let mut s = settings();
+        s.keys.secondary = "KeyV".into();
+        s.secondary_zoom = 6.0;
+        let mut view = frame(&mut z, &s, &["KeyV"], &[], true);
+        for _ in 0..180 {
+            view = frame(&mut z, &s, &[], &[], true);
+        }
+        let view = view.expect("the secondary zoom stays on without a key held");
+        assert!((view.divisor - 6.0).abs() < 1e-6, "got {}", view.divisor);
+        assert!(view.hide_hud);
+        // The primary zoom on top does not lower it.
+        let held = frame(&mut z, &s, &[], &["KeyC"], true).unwrap();
+        assert!(held.divisor >= 6.0 - 1e-6);
+        // Pressing the key again lets it go, and the HUD comes back once it is out.
+        frame(&mut z, &s, &["KeyV"], &[], true);
+        let mut frames = 0;
+        while let Some(view) = frame(&mut z, &s, &[], &[], true) {
+            frames += 1;
+            assert!(frames < 400, "the secondary zoom never ended");
+            let _ = view;
+        }
+        s.secondary_hide_hud = false;
+        frame(&mut z, &s, &["KeyV"], &[], true);
+        assert!(!frame(&mut z, &s, &[], &[], true).unwrap().hide_hud);
+    }
+
+    #[test]
+    fn the_wheel_and_the_step_keys_are_separate_switches() {
+        let mut z = Zoomer::default();
+        let mut s = settings();
+        let wheel = |z: &mut Zoomer, s: &ZoomSettings| {
+            let held = keys(&["KeyC"]);
+            z.frame(s, &Input { active: true, pressed: &[], held: &held, tap: false, scroll: 2, seconds: DT })
+        };
+        wheel(&mut z, &s);
+        wheel(&mut z, &s);
+        assert_eq!(z.steps(), 4);
+        s.scroll_zoom = false;
+        wheel(&mut z, &s);
+        assert_eq!(z.steps(), 4, "the wheel does nothing with scroll zoom off");
+        frame(&mut z, &s, &["Equal"], &["KeyC"], true);
+        assert_eq!(z.steps(), 5, "the step keys still work");
     }
 }

@@ -1840,11 +1840,18 @@ fn put_zoom(w: &mut Writer, z: &ZoomSettings, d: &ZoomSettings) {
         zoom_per_step,
         scroll_zoom_smoothness,
         retain_zoom_steps,
+        // The secondary zoom and the wheel switch are not part of a share code.
+        scroll_zoom: _,
+        secondary_zoom: _,
+        secondary_in_time: _,
+        secondary_out_time: _,
+        secondary_hide_hud: _,
         relative_sensitivity,
         key_mode,
         keys,
+        feel: _,
     } = z;
-    let changed = z != d;
+    let changed = (ZoomSettings { scroll_zoom: d.scroll_zoom, secondary_zoom: d.secondary_zoom, secondary_in_time: d.secondary_in_time, secondary_out_time: d.secondary_out_time, secondary_hide_hud: d.secondary_hide_hud, keys: ZoomKeys { secondary: d.keys.secondary.clone(), ..z.keys.clone() }, feel: d.feel.clone(), ..z.clone() }) != *d;
     w.put(u32::from(changed), 1);
     if !changed {
         return;
@@ -1940,11 +1947,16 @@ fn get_zoom(r: &mut Reader, d: &ZoomSettings) -> Option<ZoomSettings> {
     let retain_zoom_steps = get_bool(r, d.retain_zoom_steps)?;
     let relative_sensitivity = get_num(r, d.relative_sensitivity, 100.0, 16)?;
     let key_mode = KeyMode::from_index(get_uint(r, d.key_mode.index(), 1)?);
-    let mut keys = ZoomKeys { zoom: d.keys.zoom.clone(), step_in: d.keys.step_in.clone(), step_out: d.keys.step_out.clone() };
+    let mut keys = ZoomKeys { zoom: d.keys.zoom.clone(), step_in: d.keys.step_in.clone(), step_out: d.keys.step_out.clone(), secondary: d.keys.secondary.clone() };
     for (slot, other) in [(&mut keys.zoom, &d.keys.zoom), (&mut keys.step_in, &d.keys.step_in), (&mut keys.step_out, &d.keys.step_out)] {
         *slot = if r.get(1)? == 1 { get_key(r)? } else { other.clone() };
     }
     Some(ZoomSettings {
+        scroll_zoom: d.scroll_zoom,
+        secondary_zoom: d.secondary_zoom,
+        secondary_in_time: d.secondary_in_time,
+        secondary_out_time: d.secondary_out_time,
+        secondary_hide_hud: d.secondary_hide_hud,
         enabled,
         initial_zoom,
         zoom_in_time,
@@ -1959,6 +1971,7 @@ fn get_zoom(r: &mut Reader, d: &ZoomSettings) -> Option<ZoomSettings> {
         relative_sensitivity,
         key_mode,
         keys,
+        feel: d.feel.clone(),
     })
 }
 

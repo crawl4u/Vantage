@@ -2191,6 +2191,30 @@ impl GuiMenu {
             pane
         };
 
+        // A split page's tabs, as chips under its title.
+        let pane = if page.tabs.is_empty() {
+            pane
+        } else {
+            let chip_h = px(28.0);
+            let mut x = pane[0];
+            for (i, name) in page.tabs.iter().enumerate() {
+                let cw = name.chars().count() as f32 * px(text::LABEL.size) * 0.62 * 0.92 + px(28.0);
+                let r = Rect::new(x, pane[1], cw, chip_h);
+                let n = self.acts.len();
+                self.acts.push(Act::Press(format!("ptab_{i}")));
+                let hit = Hit::Act(n);
+                let on = page.tab == i;
+                d.rect(r, if on { p.accent } else { d.hot(hit, p.raised, p.dim) }, Radii::all(px(RADII.xs)));
+                if !on {
+                    d.ring(r, Radii::all(px(RADII.xs)), 0.3, d.veil(0.10));
+                }
+                d.line(r, name, px(text::LABEL.size), if on { p.on_accent } else { p.text }, Align::Centre);
+                d.region(hit, r);
+                x += cw + px(space::XS);
+            }
+            [pane[0], pane[1] + chip_h + px(space::L), pane[2], pane[3] - chip_h - px(space::L)]
+        };
+
         // The Crosshair page has a preview card beside its rows.
         let side = if tab == 5 { px(160.0) + px(space::L) } else { 0.0 };
         if tab == 5 {

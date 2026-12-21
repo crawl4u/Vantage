@@ -93,6 +93,22 @@ fn skin_editor_traps_input_and_saves_the_same_bounded_draft() {
             MenuAction::DressingRoom(Action::SaveRename)
         ]
     );
+    // The Java edit page also has the arms switch and the remove button, which need to be focusable.
+    Arc::make_mut(&mut menu.settings_options).set(
+        launcher::menu::settings_options::SettingId::MenuStyle.index(),
+        launcher::menu::settings_options::menu_style::MenuStyle::Java.value(),
+    );
+    let java = menu.focus_actions();
+    assert!(java.iter().any(|a| matches!(a, MenuAction::DressingRoom(Action::SetModel(_)))));
+    assert!(java.contains(&MenuAction::DressingRoom(Action::BeginDelete(index))));
+    // Pressing them goes through, and the arms really switch.
+    assert!(!menu.skin_editor_blocks(MenuAction::DressingRoom(Action::SetModel(SkinModel::Slim))));
+    assert!(!menu.skin_editor_blocks(MenuAction::DressingRoom(Action::BeginDelete(index))));
+    menu.activate(MenuAction::DressingRoom(Action::SetModel(SkinModel::Slim)));
+    wait(&mut menu, &mut local, &mut world);
+    assert_eq!(menu.dressing_room.selected_skin().unwrap().model, SkinModel::Slim);
+    // The edit page stays open after the arms changed.
+    assert!(menu.dressing_room.editor.is_some());
     menu.skin_name.move_home(false);
     menu.skin_name.move_end(true);
     menu.edit_text(&"é".repeat(launcher::dressing_room::MAX_SKIN_NAME_BYTES));

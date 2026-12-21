@@ -65,7 +65,7 @@ pub fn apply_actor_damage_camera_rotation(
         }
         let bob = if render_api::DEFAULT_COMBAT_VISUALS == render_api::CombatVisuals::Legacy112 {
             actor.map_or(Mat4::IDENTITY, |actor| {
-                legacy_bob(actor, endpoints, physics_partial_tick, geometry)
+                scale_bob(legacy_bob(actor, endpoints, physics_partial_tick, geometry), settings.view_options().bob_scale)
             })
         } else {
             hand.bob.matrix()
@@ -88,6 +88,7 @@ pub fn apply_actor_damage_camera_rotation(
                 alpha,
                 physics_partial_tick,
                 bobbing,
+                settings.view_options().bob_scale,
                 settings.hurt_shake_intensity(),
                 geometry,
             )
@@ -144,6 +145,16 @@ pub fn apply_actor_damage_camera_rotation(
     }
 }
 
+/// A bob matrix with its strength multiplied by `scale`: its turn and its shift shrink together, and a scale of
+/// one leaves it as it is.
+fn scale_bob(bob: Mat4, scale: f32) -> Mat4 {
+    if scale >= 1.0 || !bob.is_finite() {
+        return bob;
+    }
+    let (_, rotation, translation) = bob.to_scale_rotation_translation();
+    Mat4::from_rotation_translation(Quat::IDENTITY.slerp(rotation, scale.max(0.0)), translation * scale.max(0.0))
+}
+
 /// A mod's camera-frame tilt as a view effect beside the damage shake, so the camera receives
 /// the tilt after hurt and bob and the first-person hand follows it.
 fn tilt_view_effect(tilt: Quat) -> Mat4 {
@@ -157,6 +168,7 @@ fn sampled_legacy_effect(
     actor_alpha: f32,
     physics_alpha: f32,
     view_bobbing: bool,
+    bob_scale: f32,
     hurt_strength: f32,
     geometry: Option<&assets::SkinGeometry>,
 ) -> Mat4 {
@@ -177,7 +189,7 @@ fn sampled_legacy_effect(
         hurt_strength,
     );
     let bob = if view_bobbing {
-        legacy_bob(actor, endpoints, physics_alpha, geometry)
+        scale_bob(legacy_bob(actor, endpoints, physics_alpha, geometry), bob_scale)
     } else {
         Mat4::IDENTITY
     };
@@ -282,6 +294,7 @@ mod tests {
                 0.5,
                 0.5,
                 false,
+                1.0,
                 strength,
                 None,
             )
@@ -296,7 +309,7 @@ mod tests {
         };
         assert_eq!(sample(&actor, 0.0), Mat4::IDENTITY);
         assert_eq!(
-            sampled_legacy_effect(Some(&actor), endpoints, 0.5, 0.5, true, 0.0, None),
+            sampled_legacy_effect(Some(&actor), endpoints, 0.5, 0.5, true, 1.0, 0.0, None),
             endpoints.bob_matrix(0.5)
         );
     }
@@ -432,13 +445,13 @@ mod legacy_effect_tests {
             walked: [0.3, 0.6],
             bob: [0.05, 0.1],
         };
-        let suppressed = sampled_legacy_effect(actor, endpoints, 0.5, 0.5, true, 1.0, Some(&skin));
-        let hurt_only = sampled_legacy_effect(actor, Default::default(), 0.5, 0.5, true, 1.0, None);
+        let suppressed = sampled_legacy_effect(actor, endpoints, 0.5, 0.5, true, 1.0, 1.0, Some(&skin));
+        let hurt_only = sampled_legacy_effect(actor, Default::default(), 0.5, 0.5, true, 1.0, 1.0, None);
         assert_eq!(suppressed, hurt_only);
         assert_ne!(suppressed, Mat4::IDENTITY);
         assert_ne!(
             suppressed,
-            sampled_legacy_effect(actor, endpoints, 0.5, 0.5, true, 1.0, None)
+            sampled_legacy_effect(actor, endpoints, 0.5, 0.5, true, 1.0, 1.0, None)
         );
     }
 
@@ -467,10 +480,10 @@ mod legacy_effect_tests {
                 0.85,
                 1.0,
             ) * endpoints.bob_matrix(0.2);
-            let actual = sampled_legacy_effect(Some(actor), endpoints, 0.85, 0.2, true, 1.0, None);
+            let actual = sampled_legacy_effect(Some(actor), endpoints, 0.85, 0.2, true, 1.0, 1.0, None);
             assert_eq!(actual, expected);
             assert!(!actual.abs_diff_eq(
-                sampled_legacy_effect(Some(actor), endpoints, 0.2, 0.2, true, 1.0, None),
+                sampled_legacy_effect(Some(actor), endpoints, 0.2, 0.2, true, 1.0, 1.0, None),
                 1e-5,
             ));
         }

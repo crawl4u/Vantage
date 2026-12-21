@@ -17,7 +17,7 @@ use crate::crosshair::SHAPES;
 use crate::crosshair_config::{CrosshairSettings, MAX_GAP, MAX_SIZE, MAX_TARGET_SCALE, MAX_OUTLINE_WIDTH, MAX_THICKNESS, MIN_OUTLINE_WIDTH, MIN_SIZE, MIN_TARGET_SCALE, MIN_THICKNESS};
 use crate::zoom::{MAX_DIVISOR, MIN_DIVISOR};
 use crate::zoom_config::{
-    KeyMode, MAX_PER_STEP, MAX_STEPS, MAX_TIME, MIN_PER_STEP, MIN_STEPS, Preset, ZoomKey, transition_at,
+    KeyMode, MAX_PER_STEP, MAX_STEPS, MAX_TIME, MIN_PER_STEP, MIN_STEPS, Preset, SpyglassOverlay, SpyglassSound, SpyglassZoom, ZoomKey, transition_at,
     transition_index,
 };
 
@@ -103,6 +103,7 @@ impl Bind {
             Self::Zoom(ZoomKey::Zoom) => &defaults.zoom.keys.zoom,
             Self::Zoom(ZoomKey::StepIn) => &defaults.zoom.keys.step_in,
             Self::Zoom(ZoomKey::StepOut) => &defaults.zoom.keys.step_out,
+            Self::Zoom(ZoomKey::Secondary) => &defaults.zoom.keys.secondary,
         }
     }
 
@@ -307,6 +308,8 @@ pub struct PanelState {
     choice: Option<String>,
     /// The page sections the person has flipped from how they start: `(tab, heading id)`.
     flipped: Vec<(usize, String)>,
+    /// The tab each split page shows: `(page, tab)`. Not remembered between sessions.
+    page_tabs: Vec<(usize, usize)>,
     /// The section whose heading was pressed last, which accordion pages keep open.
     open_section: Option<(usize, String)>,
     /// The tab changed: the host needs that tab's document.
@@ -603,6 +606,11 @@ impl PanelState {
             .iter()
             .filter_map(|entry| entry.split_once(':').and_then(|(tab, heading)| Some((tab.parse().ok()?, heading.to_owned()))))
             .collect();
+    }
+
+    /// The tab of page `tab` that shows (the first when none was picked).
+    pub fn page_tab(&self, tab: usize) -> usize {
+        self.page_tabs.iter().find(|(t, _)| *t == tab).map_or(0, |(_, n)| *n)
     }
 
     /// Whether section `heading` of page `tab` is the one an accordion page keeps open.
@@ -1149,6 +1157,13 @@ impl PanelState {
             };
         }
         self.choice = None;
+        // A page's tab strip switches the tab shown.
+        if let Some(n) = id.strip_prefix("ptab_").and_then(|n| n.parse::<usize>().ok()) {
+            self.page_tabs.retain(|(t, _)| *t != self.tab);
+            self.page_tabs.push((self.tab, n));
+            self.reset_scroll();
+            return Effect { republish: true, ..Effect::default() };
+        }
         // A section heading collapses or expands its section.
         if id.starts_with("group_") {
             let key = (self.tab, id.to_owned());
@@ -1194,7 +1209,7 @@ impl PanelState {
             self.toast(&format!("{name}: settings reset. Done!"));
             return Effect { save: true, republish: true, ..Effect::default() };
         }
-        if let Some(real) = id.strip_suffix("_reset").filter(|real| !real.is_empty() && (CONTROLS.iter().any(|c| c.1 == *real) || crate::effects::EffectSettings::is_control(real))) {
+        if let Some(real) = id.strip_suffix("_reset").filter(|real| !real.is_empty() && (CONTROLS.iter().any(|c| c.1 == *real) || crate::effects::EffectSettings::is_control(real) || crate::menu_v2::is_zoom_extra(real))) {
             return self.restore(settings, real);
         }
         // A key row's menu unbinds it.
@@ -2822,6 +2837,17 @@ fn zoom_event(settings: &mut Settings, id: &str, value: f32, on: bool, index: us
         "zoom_per_step" => z.zoom_per_step = number,
         "zoom_smooth" => z.scroll_zoom_smoothness = number,
         "zoom_retain" => z.retain_zoom_steps = on,
+        "zoom_scroll" => z.scroll_zoom = on,
+        "zoom_sec_amount" => z.secondary_zoom = number,
+        "zoom_sec_in" => z.secondary_in_time = number,
+        "zoom_sec_out" => z.secondary_out_time = number,
+        "zoom_sec_hud" => z.secondary_hide_hud = on,
+        "zoom_hand" => z.feel.affect_hand_fov = on,
+        "zoom_bob" => z.feel.relative_view_bobbing = on,
+        "zoom_cine" => z.feel.cinematic_camera = number,
+        "zoom_spy_zoom" => z.feel.spyglass_zoom = SpyglassZoom::from_index(index),
+        "zoom_spy_overlay" => z.feel.spyglass_overlay = SpyglassOverlay::from_index(index),
+        "zoom_spy_sound" => z.feel.spyglass_sound = SpyglassSound::from_index(index),
         "zoom_sens" => z.relative_sensitivity = number,
         "zoom_hold" => z.key_mode = KeyMode::from_index(index),
         _ => return false,
@@ -2844,6 +2870,17 @@ fn zoom_value<'a>(s: &'a Settings, state: &PanelState, id: &str) -> Value<'a> {
         "zoom_per_step" => Value::Slider(z.zoom_per_step, MIN_PER_STEP, MAX_PER_STEP, SLIDER_STEP),
         "zoom_smooth" => Value::Slider(z.scroll_zoom_smoothness, 0.0, 100.0, SLIDER_STEP),
         "zoom_retain" => Value::Toggle(z.retain_zoom_steps),
+        "zoom_scroll" => Value::Toggle(z.scroll_zoom),
+        "zoom_sec_amount" => Value::Slider(z.secondary_zoom, MIN_DIVISOR, MAX_DIVISOR, SLIDER_STEP),
+        "zoom_sec_in" => Value::Slider(z.secondary_in_time, 0.0, MAX_TIME, SLIDER_STEP),
+        "zoom_sec_out" => Value::Slider(z.secondary_out_time, 0.0, MAX_TIME, SLIDER_STEP),
+        "zoom_sec_hud" => Value::Toggle(z.secondary_hide_hud),
+        "zoom_hand" => Value::Toggle(z.feel.affect_hand_fov),
+        "zoom_bob" => Value::Toggle(z.feel.relative_view_bobbing),
+        "zoom_cine" => Value::Slider(z.feel.cinematic_camera, 0.0, 100.0, SLIDER_STEP),
+        "zoom_spy_zoom" => Value::Choice(z.feel.spyglass_zoom.index(), &SpyglassZoom::LABELS),
+        "zoom_spy_overlay" => Value::Choice(z.feel.spyglass_overlay.index(), &SpyglassOverlay::LABELS),
+        "zoom_spy_sound" => Value::Choice(z.feel.spyglass_sound.index(), &SpyglassSound::LABELS),
         "zoom_sens" => Value::Slider(z.relative_sensitivity, 0.0, 100.0, SLIDER_STEP),
         "zoom_hold" => Value::Choice(z.key_mode.index(), &KeyMode::LABELS),
         "zoom_p_default" => Value::Button(Some(state.label("zoom_p_default", "Default"))),

@@ -147,9 +147,9 @@ fn search_view<R>(settings: &Settings, state: &PanelState, f: &mut dyn FnMut(&Pa
     if groups.is_empty() {
         let none = [Opt { id: "note", label: "No option matches. Try another word.", help: None, kind: options::Kind::Info, changed: false }];
         let group = [Group { title: "No matches", collapsed: false, options: &none }];
-        return f(&PageView { title: &title, groups: &group, popup: None, picker: None, element: "", has_text: false });
+        return f(&PageView { title: &title, groups: &group, popup: None, picker: None, element: "", has_text: false, tabs: &[], tab: 0 });
     }
-    f(&PageView { title: &title, groups: &groups, popup: None, picker: None, element: "", has_text: false })
+    f(&PageView { title: &title, groups: &groups, popup: None, picker: None, element: "", has_text: false, tabs: &[], tab: 0 })
 }
 
 /// The id of the card `id` names, a mod or an effect.
@@ -286,7 +286,7 @@ fn effects_view<R>(settings: &Settings, state: &PanelState, only: Option<usize>,
         _ => None,
     });
     let title = only.map_or("Effects", |n| EFFECT_CARDS[n].1);
-    f(&PageView { title, groups: &groups, popup: popup.as_ref(), picker: None, element: "", has_text: false })
+    f(&PageView { title, groups: &groups, popup: popup.as_ref(), picker: None, element: "", has_text: false, tabs: &[], tab: 0 })
 }
 
 /// Whether an option can be changed right now.
@@ -376,21 +376,21 @@ pub fn with_virtual<R>(settings: &Settings, state: &PanelState, page: usize, f: 
         return effects_view(settings, state, Some(page - EFFECT_PAGE), f);
     }
     if page == PROFILES {
-        return f(&PageView { title: "Profiles", groups: &[], popup: None, picker: None, element: "", has_text: false });
+        return f(&PageView { title: "Profiles", groups: &[], popup: None, picker: None, element: "", has_text: false, tabs: &[], tab: 0 });
     }
     if page == KEYBINDS || page == PREFERENCES {
         let prefs = page == PREFERENCES;
         return with_page(settings, state, KEYBINDS_PAGE, &mut |view| {
             if !prefs {
                 let kept: Vec<Group<'_>> = view.groups.iter().copied().filter(|g| g.title != APPEARANCE && g.title != MENU_SECTION).collect();
-                return f(&PageView { title: "Keybinds", groups: &kept, popup: view.popup, picker: view.picker, element: "", has_text: view.has_text });
+                return f(&PageView { title: "Keybinds", groups: &kept, popup: view.popup, picker: view.picker, element: "", has_text: view.has_text, tabs: &[], tab: 0 });
             }
             // Preferences: how the menu and the client behave, from the General page's own sections and the menu blur's
             // look, which every player sets once.
             with_page(settings, state, MENU_BLUR_PAGE, &mut |blur| {
                 let general = view.groups.iter().copied().filter(|g| g.title == "General" || g.title == MENU_SECTION);
                 let kept: Vec<Group<'_>> = general.chain(blur.groups.iter().copied().filter(|g| !g.options.is_empty())).collect();
-                f(&PageView { title: "Preferences", groups: &kept, popup: view.popup, picker: view.picker, element: "", has_text: view.has_text })
+                f(&PageView { title: "Preferences", groups: &kept, popup: view.popup, picker: view.picker, element: "", has_text: view.has_text, tabs: &[], tab: 0 })
             })
         });
     }
@@ -409,7 +409,7 @@ pub fn with_virtual<R>(settings: &Settings, state: &PanelState, page: usize, f: 
     };
     let rows: Vec<Opt<'_>> = if page == THEMES { vec![theme] } else { lines.iter().map(|l| info(l)).collect() };
     let (title, group) = if page == THEMES { ("Themes", "Theme") } else { (title, group) };
-    f(&PageView { title, groups: &[Group { title: group, collapsed: false, options: &rows }], popup: None, picker: None, element: "", has_text: false })
+    f(&PageView { title, groups: &[Group { title: group, collapsed: false, options: &rows }], popup: None, picker: None, element: "", has_text: false, tabs: &[], tab: 0 })
 }
 
 /// The sidebar entries, each pressing its old tab button, with `active` lit. While an element's Style or
@@ -643,7 +643,7 @@ fn waypoints_view<'a, R>(settings: &'a Settings, state: &'a PanelState, f: &mut 
     });
     // A waypoint's colour picker is drawn in the page too.
     let picker = state.picker_view().map(|(title, hsv, opacity, hex)| picker_data(settings, title, hsv, opacity, hex, u32::from_str_radix(hex, 16).unwrap_or(0), None));
-    f(&PageView { title: "Waypoints", groups: &shown, popup: open.as_ref(), picker: picker.as_ref(), element: "", has_text: true })
+    f(&PageView { title: "Waypoints", groups: &shown, popup: open.as_ref(), picker: picker.as_ref(), element: "", has_text: true, tabs: &[], tab: 0 })
 }
 
 /// The Credits page.
@@ -674,7 +674,7 @@ fn credits_view<R>(state: &PanelState, f: &mut dyn FnMut(&PageView<'_>) -> R) ->
     let groups: Vec<Group<'_>> = CREDITS.iter().zip(&opts).map(|((title, _), opts)| Group { title, collapsed: false, options: opts }).collect();
     let matched = options::search(&groups, state.option_query());
     let shown = options::groups_of(&matched);
-    f(&PageView { title: "Credits", groups: &shown, popup: None, picker: None, element: "", has_text: false })
+    f(&PageView { title: "Credits", groups: &shown, popup: None, picker: None, element: "", has_text: false, tabs: &[], tab: 0 })
 }
 
 /// The settings pages the redesign has rebuilt, by tab. The others keep their old design until they are.
@@ -771,7 +771,7 @@ fn rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Setting
         changed: false,
         section: None,
     });
-    switch
+    let mut all: Vec<Row<'a>> = switch
         .into_iter()
         .chain((tab == ZOOM_PAGE).then(|| {
             let value = crate::panel::value(settings, state, "zoom_key");
@@ -779,11 +779,48 @@ fn rows<'a>(settings: &'a Settings, state: &'a PanelState, defaults: &'a Setting
             Row { id: "zoom_key", label: "Zoom key", value, changed, section: None }
         }))
         .chain(rows_of(settings, state, defaults, tab))
+        .collect();
+    if tab == ZOOM_PAGE {
+        insert_zoom_rows(&mut all, settings, state, defaults);
+    }
+    all.into_iter()
         .chain((tab == WEATHER_PAGE).then(|| fog_rows(settings, state, defaults)).into_iter().flatten())
         .chain((tab == KEYBINDS_PAGE).then(|| appearance_row(settings, state, defaults)))
         .chain((tab == KEYBINDS_PAGE).then(|| preference_rows(settings, state, defaults)).into_iter().flatten())
         .chain((tab == KEYBINDS_PAGE).then(|| keybind_rows(settings, state, defaults)).into_iter().flatten())
         .collect()
+}
+
+/// The Zoom page's options the old page's document never had: the wheel switch beside the step keys and the
+/// secondary zoom's own section above the presets. `(id, label, the row it goes before)`.
+const ZOOM_EXTRA: [(&str, &str, &str); 12] = [
+    ("zoom_hand", "Affect hand FOV", "zoom_scroll"),
+    ("zoom_bob", "Relative view bobbing", "zoom_p_default"),
+    ("zoom_cine", "Cinematic camera", "zoom_p_default"),
+    ("zoom_spy_zoom", "Spyglass zoom", "zoom_p_default"),
+    ("zoom_spy_overlay", "Spyglass overlay", "zoom_p_default"),
+    ("zoom_spy_sound", "Spyglass sound", "zoom_p_default"),
+    ("zoom_scroll", "Scroll wheel", "zoom_steps"),
+    ("zoom_sec_key", "Secondary zoom key", "zoom_p_default"),
+    ("zoom_sec_amount", "Secondary zoom (x)", "zoom_p_default"),
+    ("zoom_sec_in", "Secondary in time (s)", "zoom_p_default"),
+    ("zoom_sec_out", "Secondary out time (s)", "zoom_p_default"),
+    ("zoom_sec_hud", "Hide HUD while zoomed", "zoom_p_default"),
+];
+
+/// Whether `id` is one of [`ZOOM_EXTRA`].
+pub(crate) fn is_zoom_extra(id: &str) -> bool {
+    ZOOM_EXTRA.iter().any(|(extra, ..)| *extra == id)
+}
+
+/// Puts [`ZOOM_EXTRA`] into the Zoom page's rows, each before the row it names (at the end when that is not there).
+fn insert_zoom_rows<'a>(all: &mut Vec<Row<'a>>, settings: &'a Settings, state: &'a PanelState, defaults: &'a Settings) {
+    for (id, label, before) in ZOOM_EXTRA {
+        let value = crate::panel::value(settings, state, id);
+        let changed = !same(&value, &crate::panel::value(defaults, state, id));
+        let at = all.iter().position(|row| row.id == before).unwrap_or(all.len());
+        all.insert(at, Row { id, label, value, changed, section: None });
+    }
 }
 
 /// The fog's options, which sit under the Weather changer: its switch, distances, thickness and colour.
@@ -943,14 +980,12 @@ fn switched_off(settings: &Settings, state: &PanelState, id: &str) -> bool {
 
 /// Options that matter only while a switch above them is on: `(option, its switch)`. The page leaves them
 /// out while the switch is off, as the reference menu does.
-const DEPENDS: [(&str, &str); 17] = [
+const DEPENDS: [(&str, &str); 15] = [
     ("chroma_speed", "chroma_on"),
     ("chroma_type", "chroma_on"),
     ("border_width", "box_border"),
     ("border_opacity", "box_border"),
     ("border_color", "box_border"),
-    ("zoom_steps", "zoom_steps_on"),
-    ("zoom_per_step", "zoom_steps_on"),
     ("ch_dot_round", "ch_dot"),
     ("ch_target_scale", "ch_target"),
     ("ch_target_opacity", "ch_target"),
@@ -969,7 +1004,7 @@ const SECTIONS: [(usize, &[(&str, &str)]); 15] = [
     (7, &[("cfg_slot_0", "Profiles"), ("cfg_name", "Selected profile"), ("cfg_export", "Share")]),
     (1, &[("pos_x", "Position"), ("scale", "Size"), ("armor_horizontal", "Armor"), ("show_chunk", "Chunk info")]),
     (2, &[("bg_color", "Box"), ("text_color", "Text"), ("labels", "Display"), ("chroma_on", "Chroma"), ("background", "Extras"), ("box_border", "Border")]),
-    (4, &[("zoom_initial", "Amount"), ("zoom_step_in", "Scroll steps"), ("zoom_smooth", "Smoothing"), ("zoom_sens", "Controls"), ("zoom_p_default", "Presets")]),
+    (4, &[("zoom_initial", "Amount"), ("zoom_step_in", "Scroll steps"), ("zoom_smooth", "Smoothing"), ("zoom_sens", "Controls"), ("zoom_spy_zoom", "Spyglass"), ("zoom_sec_key", "Secondary zoom"), ("zoom_p_default", "Presets")]),
     (5, &[("ch_shape", "Shape"), ("ch_dot", "Dot"), ("ch_target", "Targets"), ("ch_weapon", "Weapon"), ("ch_color", "Colour"), ("ch_outline", "Outline")]),
     (10, &[("hit_mode", "Colour")]),
     (13, &[("gp_name_no_bg", "Look"), ("gp_name_self", "Players")]),
@@ -982,6 +1017,23 @@ const SECTIONS: [(usize, &[(&str, &str)]); 15] = [
     (23, &[("key_hive_rq", "Keys"), ("gp_hive_end", "Options")]),
     (24, &[("key_persp_free", "Freelook"), ("key_persp_behind", "Snaplook")]),
 ];
+
+/// Tabs of the busier pages, for any mod page that wants them: `(page, [(tab, the sections it shows)])`. A section
+/// no tab names, and the rows before the first titled section, belong to the first tab.
+pub const PAGE_TABS: &[(usize, &[(&str, &[&str])])] = &[
+    (ZOOM_PAGE, &[("Behavior", &[]), ("Controls", &["Controls"]), ("Secondary zoom", &["Secondary zoom"]), ("Misc", &["Presets"])]),
+    (5, &[("Look", &[]), ("Targets", &["Targets", "Weapon"])]),
+];
+
+/// The tab names of `tab`'s page, if it has tabs.
+fn tabs_of(tab: usize) -> Option<&'static [(&'static str, &'static [&'static str])]> {
+    PAGE_TABS.iter().find(|(page, _)| *page == tab).map(|(_, tabs)| *tabs)
+}
+
+/// The tab a section belongs to.
+fn tab_of_section(tabs: &[(&str, &[&str])], title: &str) -> usize {
+    tabs.iter().position(|(_, sections)| sections.contains(&title)).unwrap_or(0)
+}
 
 /// The section title of every row of `rows`, in order: the last section start at or before it.
 fn section_titles<'a>(tab: usize, rows: &[Row<'_>]) -> Vec<&'a str> {
@@ -1025,6 +1077,9 @@ pub struct PageView<'a> {
     pub element: &'a str,
     /// Whether any option is a text field, which only the JSON menu can edit.
     pub has_text: bool,
+    /// The page's tabs (none for a page that is not split) and the one shown.
+    pub tabs: &'a [&'a str],
+    pub tab: usize,
 }
 
 /// Builds the page for `tab` and hands it to `f`.
@@ -1123,7 +1178,14 @@ pub fn with_page<R>(settings: &Settings, state: &PanelState, tab: usize, f: &mut
         group.push(Group { title: &title, collapsed: false, options: &opts });
     }
     let matched = options::search(&group, state.option_query());
-    let shown = options::groups_of(&matched);
+    let mut shown = options::groups_of(&matched);
+    // A split page shows one tab at a time; a search looks through all of them.
+    let tabs = tabs_of(tab);
+    let tab_names: Vec<&str> = tabs.map_or_else(Vec::new, |tabs| tabs.iter().map(|(name, _)| *name).collect());
+    let active_tab = state.page_tab(tab).min(tab_names.len().saturating_sub(1));
+    if let Some(tabs) = tabs.filter(|_| state.option_query().is_empty()) {
+        shown.retain(|g| tab_of_section(tabs, g.title) == active_tab);
+    }
     let element_label = state.element().label();
     let has_text = opts.iter().any(|o| matches!(o.kind, options::Kind::Text { .. }));
     // The open choice's list of values.
@@ -1140,7 +1202,7 @@ pub fn with_page<R>(settings: &Settings, state: &PanelState, tab: usize, f: &mut
         let rgb = u32::from_str_radix(hex, 16).unwrap_or(0);
         crate::menu_v2::picker_data(settings, title, hsv, opacity, hex, rgb, picker_chroma(settings, state))
     });
-    f(&PageView { title: &title, groups: &shown, popup: popup.as_ref(), picker: picker.as_ref(), element: element_label, has_text })
+    f(&PageView { title: &title, groups: &shown, popup: popup.as_ref(), picker: picker.as_ref(), element: element_label, has_text, tabs: &tab_names, tab: active_tab })
 }
 
 /// One shape of the crosshair preview, in design units inside a box [`PREVIEW_BOX`] across.
@@ -1473,7 +1535,7 @@ mod tests {
         for (tab, starts) in SECTIONS {
             let listed: Vec<&str> = rows_of(&settings, &state, &Settings::default(), tab).map(|row| row.id).collect();
             for (id, _) in starts {
-                assert!(listed.contains(id), "{id} is not an option of page {tab}");
+                assert!(listed.contains(id) || is_zoom_extra(id), "{id} is not an option of page {tab}");
             }
         }
     }
@@ -1540,5 +1602,48 @@ mod tests {
         assert_eq!(panel["show_gameplay_hud"], serde_json::Value::Bool(true));
         assert!(panel["controls"].as_array().is_some_and(Vec::is_empty), "nothing takes a press but the toolkit");
     }
-}
 
+    #[test]
+    fn a_split_page_shows_one_tab_at_a_time_and_a_search_looks_through_all() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        state.event(&mut settings, &format!("tab_{ZOOM_PAGE}"), 1.0);
+        let ids = |state: &PanelState| with_page(&Settings::default(), state, ZOOM_PAGE, &mut |v| (v.tab, v.tabs.len(), v.groups.iter().flat_map(|g| g.options.iter().map(|o| o.id.to_owned())).collect::<Vec<_>>()));
+        let (tab, count, first) = ids(&state);
+        assert_eq!((tab, count), (0, 4));
+        assert!(first.contains(&"zoom_initial".to_owned()) && !first.contains(&"zoom_sec_amount".to_owned()));
+        state.event(&mut settings, "ptab_2", 1.0);
+        let (tab, _, second) = ids(&state);
+        assert_eq!(tab, 2);
+        assert!(second.contains(&"zoom_sec_amount".to_owned()) && !second.contains(&"zoom_initial".to_owned()));
+    }
+
+    #[test]
+    fn the_zoom_page_lists_the_secondary_zoom_and_the_wheel_and_each_edits_its_setting() {
+        let mut settings = Settings::default();
+        let mut state = PanelState::default();
+        let ids: Vec<&str> = rows(&settings, &state, &Settings::default(), ZOOM_PAGE).iter().map(|row| row.id).collect();
+        for (id, ..) in ZOOM_EXTRA {
+            assert!(ids.contains(&id), "{id} is not listed on the Zoom page");
+        }
+        let at = |id: &str| ids.iter().position(|i| *i == id).unwrap();
+        assert!(at("zoom_scroll") < at("zoom_steps") && at("zoom_sec_hud") < at("zoom_p_default"));
+        state.event(&mut settings, "zoom_scroll", 0.0);
+        state.event(&mut settings, "zoom_sec_amount", 7.0);
+        state.event(&mut settings, "zoom_sec_in", 2.0);
+        state.event(&mut settings, "zoom_sec_out", 3.0);
+        state.event(&mut settings, "zoom_sec_hud", 0.0);
+        let z = &settings.zoom;
+        assert_eq!((z.scroll_zoom, z.secondary_zoom, z.secondary_in_time, z.secondary_out_time, z.secondary_hide_hud), (false, 7.0, 2.0, 3.0, false));
+        state.event(&mut settings, "zoom_hand", 0.0);
+        state.event(&mut settings, "zoom_bob", 1.0);
+        state.event(&mut settings, "zoom_cine", 40.0);
+        state.event(&mut settings, "zoom_spy_zoom", 2.0);
+        state.event(&mut settings, "zoom_spy_overlay", 1.0);
+        let feel = &settings.zoom.feel;
+        assert_eq!((feel.affect_hand_fov, feel.relative_view_bobbing, feel.cinematic_camera), (false, true, 40.0));
+        assert_eq!((feel.spyglass_zoom.index(), feel.spyglass_overlay.index()), (2, 1));
+        state.event(&mut settings, "zoom_sec_amount_reset", 1.0);
+        assert_eq!(settings.zoom.secondary_zoom, Settings::default().zoom.secondary_zoom);
+    }
+}

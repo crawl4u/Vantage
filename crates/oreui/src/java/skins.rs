@@ -195,6 +195,17 @@ pub(crate) fn draw(
     size: [f32; 2],
 ) -> Result<PreviewArea, PaintError> {
     let room = &view.dressing_room;
+    // The edit page is a page of its own, drawn over this screen: with the list beneath it showed through.
+    if room.editor.is_some() {
+        return Ok(PreviewArea {
+            control: [-4.0, -4.0, -2.0, -2.0],
+            clip: [-4.0, -4.0, -2.0, -2.0],
+            visible_skins: Vec::new(),
+            visible_capes: Vec::new(),
+            visible_cosmetics: Vec::new(),
+            filter_anchor: None,
+        });
+    }
     let rows = rows(view);
     let (import, import_action) = match room.section {
         DressingRoomSection::Skins => ("Import Skin", Some(command(Action::Import))),
@@ -765,6 +776,10 @@ fn editor_entries(view: &MenuView, editor: &SkinEditor) -> Vec<Entry> {
                 "Equip this skin to change its arms".to_owned(),
             )),
         }
+    }
+    // Why a change was refused (a model that cannot be switched, a full queue) is said here, where it was asked for.
+    if let Some(message) = room.message.as_deref() {
+        found.push(Entry::Label(message.to_owned()));
     }
     found.push(Entry::Link(
         if editor.target == SkinEditorTarget::Cape {

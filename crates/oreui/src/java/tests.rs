@@ -474,12 +474,14 @@ fn editing_a_skin_offers_its_name_removal_and_done() {
         draft: "Mine".to_owned(),
         target: SkinEditorTarget::Skin,
     });
+    Arc::make_mut(&mut view.dressing_room).selected = Some(index);
     let size = [1280.0, 720.0];
     let (hits, _) = paint(true, size, |canvas| {
         skins::draw_editor(canvas, &view, size).unwrap();
     });
     let has = |action: MenuAction| hits.iter().any(|(candidate, _)| *candidate == action);
     assert!(has(MenuAction::EditSkinName));
+    assert!(has(MenuAction::DressingRoom(Action::SetModel(launcher::dressing_room::SkinModel::Slim))));
     assert!(has(MenuAction::DressingRoom(Action::BeginDelete(index))));
     assert!(has(MenuAction::DressingRoom(Action::SaveRename)));
     assert!(has(MenuAction::DressingRoom(Action::Cancel)));
@@ -496,6 +498,23 @@ fn editing_a_skin_offers_its_name_removal_and_done() {
     let has = |action: MenuAction| hits.iter().any(|(candidate, _)| *candidate == action);
     assert!(has(MenuAction::DressingRoom(Action::ConfirmDelete)));
     assert!(!has(MenuAction::EditSkinName));
+}
+
+#[test]
+fn the_list_beneath_the_edit_page_draws_nothing() {
+    use launcher::dressing_room::{Action, SkinEditor, SkinEditorMode, SkinEditorTarget};
+    let mut view = skins_view();
+    Arc::make_mut(&mut view.dressing_room).editor = Some(SkinEditor {
+        index: launcher::dressing_room::STARTER_SKIN_NAMES.len(),
+        mode: SkinEditorMode::Rename,
+        draft: "Mine".to_owned(),
+        target: SkinEditorTarget::Skin,
+    });
+    let size = [1280.0, 720.0];
+    let (hits, _) = paint(true, size, |canvas| {
+        skins::draw(canvas, &view, size).unwrap();
+    });
+    assert!(!hits.iter().any(|(action, _)| *action == MenuAction::DressingRoom(Action::Import)));
 }
 
 #[test]

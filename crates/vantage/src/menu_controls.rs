@@ -610,7 +610,7 @@ pub const CONTROLS: [(Kind, &str, &str); 929] = [
     (Kind::Choice, "zoom_out_tr", "Out curve"),
     (Kind::Keybind, "zoom_step_in", "Step in key"),
     (Kind::Keybind, "zoom_step_out", "Step out key"),
-    (Kind::Toggle, "zoom_steps_on", "Step keys and wheel"),
+    (Kind::Toggle, "zoom_steps_on", "Step keys"),
     (Kind::Slider, "zoom_steps", "Max steps"),
     (Kind::Button, "edit_zoom_steps", "Max steps"),
     (Kind::Slider, "zoom_per_step", "Per step (%)"),

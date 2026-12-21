@@ -58,6 +58,64 @@ pub mod camera {
         fn read_damage_shake(&mut self) -> Result<Option<DamageShake>, String> {
             Err("not available in the native client yet".to_owned())
         }
+        fn set_view_options(&mut self, options: ViewOptions) -> Result<(), String> {
+            let _ = options;
+            Err("not available in the native client yet".to_owned())
+        }
+    }
+
+    /// How a zoom treats the spyglass's own zoom while both are on.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SpyglassZoom {
+        /// Both multiply.
+        #[default]
+        Combine,
+        /// The zoom replaces the spyglass's.
+        Override,
+        /// The zoom does nothing while the spyglass scopes.
+        Ignore,
+    }
+
+    /// When the spyglass scope overlay is drawn.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SpyglassOverlay {
+        /// While the spyglass scopes.
+        #[default]
+        Scoping,
+        /// Also while the zoom is on.
+        WhileZoomed,
+        /// Never.
+        Never,
+    }
+
+    /// The rest of a frame's view feel beside the FOV and look scales; the default leaves the player's view alone.
+    /// Native client only: the WebAssembly host has no import for it. Like the scales it lasts one frame.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct ViewOptions {
+        /// The first-person hand's field of view follows the FOV scale.
+        pub hand_follows_fov: bool,
+        /// Multiplier 0..=1 on view bobbing.
+        pub bob_scale: f32,
+        /// Seconds a turn of the view takes to fade; zero leaves look as it is.
+        pub look_glide_seconds: f32,
+        pub spyglass_zoom: SpyglassZoom,
+        pub spyglass_overlay: SpyglassOverlay,
+    }
+
+    impl Default for ViewOptions {
+        fn default() -> Self {
+            Self { hand_follows_fov: false, bob_scale: 1.0, look_glide_seconds: 0.0, spyglass_zoom: SpyglassZoom::Combine, spyglass_overlay: SpyglassOverlay::Scoping }
+        }
+    }
+
+    pub fn set_view_options(options: ViewOptions) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = options;
+            Err("not available in the WebAssembly host".to_owned())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        { super::with(|host| Api::set_view_options(host, options)) }
     }
 
     pub fn set_view_tilt(tilt: Option<ViewTilt>) -> Result<(), String> {

@@ -59,6 +59,8 @@ pub(super) struct Outputs {
     pub perspective: Option<u8>,
     /// Field-of-view and look-speed scale.
     pub view_scale: Option<[f32; 2]>,
+    /// Hand FOV, bobbing, look smoothing and the spyglass, when the guest asks for a non-default feel.
+    pub view_options: Option<camera::ViewOptions>,
     /// Roll, pitch and whether the hurt shake is suppressed.
     pub tilt: Option<(f32, f32, bool)>,
     pub time: Option<u32>,
@@ -684,6 +686,11 @@ impl camera::Api for Frame<'_> {
     fn set_view_scale(&mut self, fov_scale: f32, look_scale: f32) -> Result<(), String> {
         self.out.view_scale = ((fov_scale - 1.0).abs() > f32::EPSILON || (look_scale - 1.0).abs() > f32::EPSILON)
             .then_some([fov_scale, look_scale]);
+        Ok(())
+    }
+
+    fn set_view_options(&mut self, options: camera::ViewOptions) -> Result<(), String> {
+        self.out.view_options = (options != camera::ViewOptions::default()).then_some(options);
         Ok(())
     }
 

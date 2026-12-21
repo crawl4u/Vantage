@@ -28,6 +28,12 @@ impl ViewEffect {
         pitch_radians: 0.0,
     };
 
+    /// This effect with its strength multiplied by `scale`, 0 for none and 1 for as it is.
+    #[must_use]
+    pub fn scaled(self, scale: f32) -> Self {
+        Self { translation: self.translation * scale, roll_radians: self.roll_radians * scale, pitch_radians: self.pitch_radians * scale }
+    }
+
     /// View matrix: translate, then roll, then pitch.
     #[must_use]
     pub fn matrix(&self) -> Mat4 {

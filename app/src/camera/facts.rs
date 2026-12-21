@@ -23,6 +23,7 @@ pub(crate) fn collect_screen_effect_facts(
     clock: ResMut<ItemUseClock>,
     facts: ResMut<ScreenEffectFacts>,
     fov: ResMut<CameraFovInputs>,
+    fov_state: Res<client_presentation::camera::CameraFovState>,
 ) {
     client_presentation::camera::facts::collect_screen_effect_facts(
         &player_runtime,
@@ -39,6 +40,7 @@ pub(crate) fn collect_screen_effect_facts(
         clock,
         facts,
         fov,
+        &fov_state,
     );
 }
 

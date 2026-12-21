@@ -140,7 +140,8 @@ fn shade(kind: u32, tint: vec3<f32>, uv: vec2<f32>, aspect: f32, clock: f32, tex
         // A square scope sized to the view height, centred, with black side bars.
         let scope = vec2<f32>(centred.x * aspect + 0.5, uv.y);
         let inside = scope.x >= 0.0 && scope.x <= 1.0;
-        let texel = textureSampleLevel(overlay_textures, overlay_sampler, scope, 1, 0.0);
+        // The scope is pixel art: nearest texels keep its edge crisp instead of smearing it across the screen.
+        let texel = textureLoad(overlay_textures, vec2<i32>(clamp(floor(scope * 256.0), vec2<f32>(0.0), vec2<f32>(255.0))), 1, 0);
         let procedural = vec4<f32>(0.0, 0.0, 0.0, smoothstep(0.46, 0.5, length(scope - vec2<f32>(0.5))));
         let scoped = select(procedural, vec4<f32>(texel.rgb * tint, texel.a), textured);
         result = select(vec4<f32>(0.0, 0.0, 0.0, 1.0), scoped, inside);

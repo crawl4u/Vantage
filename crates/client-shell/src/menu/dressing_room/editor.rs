@@ -21,6 +21,21 @@ impl MenuRuntime {
         if self.dressing_room.busy && action == MenuAction::EditSkinName {
             return true;
         }
+        // The Java edit page, while the name is edited, also switches the arms and asks to remove the look.
+        if matches!(
+            action,
+            MenuAction::DressingRoom(
+                Action::SetModel(_) | Action::BeginDelete(_) | Action::BeginDeleteCape(_)
+            )
+        ) && self.settings_options.menu_style().java_screens()
+            && self
+                .dressing_room
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.mode == SkinEditorMode::Rename)
+        {
+            return false;
+        }
         self.dressing_room.editor.is_some()
             && !matches!(
                 action,

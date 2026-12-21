@@ -60,8 +60,6 @@ const NUDGE: f32 = 1.0;
 const NUDGE_FAR: f32 = 10.0;
 
 const DONE_ZONE: [f32; 4] = [-31.0, 111.0, 5.0, 25.0];
-/// Seconds between layer rewrites while Armor status is resized (it is the heaviest element).
-const ARMOR_RESIZE_STEP: f64 = 0.05;
 /// Seconds between two looks at whether the player changed their key bindings (the host answers
 /// "unchanged" cheaply, but it still counts against the callback's controls reads).
 const BINDS_RECHECK: f64 = 0.5;
@@ -512,7 +510,7 @@ struct State {
     /// When the player last pressed use or attack, for the item delay fix.
     last_use_or_swing: Option<f64>,
     /// Whether the host has been told to hide the scoreboard and the game's crosshair, and whether it refused.
-    hidden_sent: (bool, bool, bool, bool),
+    hidden_sent: (bool, bool, bool, bool, bool),
     /// The host has been told the list at least once since this copy of the mod started: the host
     /// keeps the list, so a crosshair hidden by an earlier copy must be given back even when this
     /// copy has nothing to hide.
@@ -522,6 +520,8 @@ struct State {
     hidden_refused: bool,
     /// Whether the game's position line is hidden (what the host holds), and whether it refused once.
     position_hidden: bool,
+    /// The secondary zoom is showing and hides the HUD.
+    zoom_hides_hud: bool,
     /// What the Crosshair is on (read a few times a second while it is on), and whether a bow or
     /// crossbow is in the hand (from the inventory read).
     xh_target: crate::crosshair::Target,
@@ -536,7 +536,7 @@ thread_local! {
 
     /// What the event handlers do, copied from the settings every frame (the handlers cannot reach `STATE`'s host calls
     /// and run outside the frame), and the CPS limiter's memory.
-    static HANDLERS: std::cell::Cell<crate::handlers::Config> = const { std::cell::Cell::new(crate::handlers::Config { no_cam_reset: false, no_swing_sounds: false, cps_limit: None, subtitles: false, muted: 0 }) };
+    static HANDLERS: std::cell::Cell<crate::handlers::Config> = const { std::cell::Cell::new(crate::handlers::Config { no_cam_reset: false, no_swing_sounds: false, cps_limit: None, subtitles: false, muted: 0, mute_spyglass: false }) };
     /// The sounds the host announced since the frame last looked (Audio subtitles): the name and where it plays.
     static HEARD: RefCell<Vec<(String, Option<[f64; 3]>)>> = const { RefCell::new(Vec::new()) };
     /// Attacks the limiter let through since the CPS element last looked (it shows these while the limiter is on).
@@ -633,6 +633,9 @@ impl Guest for Mod {
             ctx.cancelled = true;
         }
         // Better Sounds: the kinds of sound that were switched off.
+        if HANDLERS.get().mute_spyglass && ctx.name.contains("spyglass") {
+            ctx.cancelled = true;
+        }
         if crate::handlers::is_muted(&ctx.name, HANDLERS.get().muted) {
             ctx.cancelled = true;
         }
@@ -820,8 +823,6 @@ impl Want {
 
 /// The touch buttons for phones and tablets.
 const TOUCH_CHUNKS: &str = "technic-chunks";
-/// Seconds between position updates while Armor status is dragged.
-const ARMOR_DRAG_STEP: f64 = 0.03;
 
 const TOUCH_HITBOX: &str = "technic-hitbox";
 const TOUCH_ZOOM: &str = "technic-zoom";
@@ -1028,6 +1029,7 @@ impl State {
         let mut handlers = self.settings.gameplay.handler_config();
         handlers.subtitles = self.settings.is_on(Element::AudioSubtitles);
         handlers.muted = self.settings.effects.muted_sounds();
+        handlers.mute_spyglass = self.settings.zoom.feel.mutes_spyglass();
         HANDLERS.set(handlers);
         self.read_controls();
         // A tab was pressed in an earlier frame: its page is the whole of this one.
@@ -1710,7 +1712,7 @@ impl State {
     /// Claims the mouse wheel for the zoom while its key is held and returns the whole steps it moved
     /// this frame (positive zooms in).
     fn zoom_wheel(&mut self, active: bool) -> i32 {
-        let wanted = if self.settings.zoom.step_keys { self.settings.zoom.held_key().map(str::to_owned) } else { None };
+        let wanted = if self.settings.zoom.scroll_zoom { self.settings.zoom.held_key().map(str::to_owned) } else { None };
         if wanted != self.scroll_claim || (wanted.is_some() && self.clock - self.scroll_claim_at >= 2.0) {
             let keys: Vec<String> = wanted.iter().cloned().collect();
             if input::reserve_scroll(&keys).is_ok() {
@@ -1737,7 +1739,7 @@ impl State {
         // The game's own crosshair goes while Vantage's Crosshair is on.
         // So does the game's own effect list while Potion status is on (and asked to).
         // The Scoreboard draws the sidebar itself, so the game's own goes while it is on.
-        let wanted = (self.settings.hide_scoreboard || self.settings.is_on(Element::Scoreboard), self.settings.crosshair.enabled, self.settings.is_on(Element::Potion) && self.settings.potion_hide_vanilla, self.position_hidden);
+        let wanted = (self.settings.hide_scoreboard || self.settings.is_on(Element::Scoreboard), self.settings.crosshair.enabled, self.settings.is_on(Element::Potion) && self.settings.potion_hide_vanilla, self.position_hidden, self.zoom_hides_hud);
         if self.hidden_synced && wanted == self.hidden_sent {
             self.hidden_refused = false;
             return;
@@ -1745,7 +1747,7 @@ impl State {
         if self.hidden_refused {
             return;
         }
-        let mut hidden = Vec::with_capacity(4);
+        let mut hidden = Vec::with_capacity(5);
         if wanted.0 {
             hidden.push(host_hud::VanillaElement::Sidebar);
         }
@@ -1757,6 +1759,14 @@ impl State {
         }
         if wanted.3 {
             hidden.push(host_hud::VanillaElement::Position);
+        }
+        if wanted.4 {
+            // The secondary zoom hides everything the host can hide of the game's own HUD.
+            for element in [host_hud::VanillaElement::Sidebar, host_hud::VanillaElement::Crosshair, host_hud::VanillaElement::StatusEffects, host_hud::VanillaElement::Position, host_hud::VanillaElement::Hunger] {
+                if !hidden.contains(&element) {
+                    hidden.push(element);
+                }
+            }
         }
         match host_hud::set_hidden_elements(&hidden) {
             Ok(()) => {
@@ -3372,9 +3382,33 @@ impl State {
                 seconds: f64::from(controls.seconds),
             },
         );
+        self.zoom_hides_hud = view.is_some_and(|view| view.hide_hud);
         if let Some(view) = view {
             let _ = camera::set_view_scale(view.fov_scale, view.look_scale);
         }
+        // Hand, bobbing, look glide and spyglass follow the zoom; with it off the player's own view stays.
+        let feel = &self.settings.zoom.feel;
+        let zooming = view.is_some_and(|view| !view.is_neutral());
+        let _ = camera::set_view_options(if zooming || feel.spyglass_overlay != crate::zoom_config::SpyglassOverlay::Holding {
+            let scale = view.map_or(1.0, |view| view.fov_scale);
+            camera::ViewOptions {
+                hand_follows_fov: feel.affect_hand_fov,
+                bob_scale: if feel.relative_view_bobbing { scale } else { 1.0 },
+                look_glide_seconds: if zooming { feel.glide_seconds() } else { 0.0 },
+                spyglass_zoom: match feel.spyglass_zoom {
+                    crate::zoom_config::SpyglassZoom::Combine => camera::SpyglassZoom::Combine,
+                    crate::zoom_config::SpyglassZoom::Override => camera::SpyglassZoom::Override,
+                    crate::zoom_config::SpyglassZoom::Disable => camera::SpyglassZoom::Ignore,
+                },
+                spyglass_overlay: match feel.spyglass_overlay {
+                    crate::zoom_config::SpyglassOverlay::Holding => camera::SpyglassOverlay::Scoping,
+                    crate::zoom_config::SpyglassOverlay::Zooming => camera::SpyglassOverlay::WhileZoomed,
+                    crate::zoom_config::SpyglassOverlay::Never => camera::SpyglassOverlay::Never,
+                },
+            }
+        } else {
+            camera::ViewOptions::default()
+        });
         // Perspective: Snaplook and Look behind are renewed every frame they last (the host puts the player's own
         // view back when they are not). Freelook and the view cycle are the game's own actions.
         self.sync_game_keys();
@@ -3946,10 +3980,6 @@ impl State {
                 effect.republish = true;
                 return effect;
             }
-            // Armor status is the heaviest layer to write: a few rewrites a second while resized.
-            if self.clock - self.drag_applied < ARMOR_RESIZE_STEP {
-                return effect;
-            }
             if resize.step(&mut self.settings, view, [px, py]) {
                 self.drag_applied = self.clock;
                 self.viewport = Some(view);
@@ -3967,10 +3997,6 @@ impl State {
                 return effect;
             }
             let element = Element::from_index(self.panel.selected);
-            // Armor status is the heaviest layer to write: a few rewrites a second while resized.
-            if element == Element::Armor && self.clock - self.drag_applied < ARMOR_RESIZE_STEP {
-                return effect;
-            }
             if resize.step(&mut self.settings, view, [px, py]) {
                 self.drag_applied = self.clock;
                 self.viewport = Some(view);
@@ -4003,12 +4029,6 @@ impl State {
             return effect;
         }
         if element == Element::Armor {
-            // Armor status is the heaviest layer to write (an icon and a text for every piece), so
-            // while it is dragged the layer follows the pointer a few times a second, not every
-            // frame, and not at all while the pointer rests.
-            if self.clock - self.drag_applied < ARMOR_DRAG_STEP {
-                return effect;
-            }
             let wanted = [px - grab[0], py - grab[1]];
             let free = held.iter().any(|k| k == "ShiftLeft" || k == "ShiftRight");
             let snapping = (self.settings.align || self.settings.show_guides) && !free;
@@ -5502,7 +5522,7 @@ impl State {
             }
             self.draw_reported = self.draw_error.clone();
         }
-        if !hud::any_on(&self.settings) {
+        if !hud::any_on(&self.settings) || self.zoom_hides_hud {
             if self.hud_shape.take().is_some() {
                 let _ = host_hud::set_surface("");
             }

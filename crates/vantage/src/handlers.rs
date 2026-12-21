@@ -18,6 +18,8 @@ pub struct Config {
     pub subtitles: bool,
     /// The kinds of sound Better Sounds silences, as bits of `MUTE_*`.
     pub muted: u8,
+    /// Drop the sounds of raising and lowering the spyglass (the zoom's Sound Behavior).
+    pub mute_spyglass: bool,
 }
 
 /// Sound definitions that are the swing of an attack that did not land. Hit sounds (`attack.strong`,

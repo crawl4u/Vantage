@@ -32,6 +32,9 @@ pub struct CameraFovInputs {
     pub slowness_amplifier: Option<i32>,
     pub bow_draw_seconds: Option<f32>,
     pub spyglass_scoping: bool,
+    /// The held spyglass stays out of the view: while scoping and a moment after, so its raised pose does not flash
+    /// back when the button is pressed rapidly.
+    pub spyglass_hand_hidden: bool,
     /// "FOV effects" scale: 0 disables speed-driven changes, 1 is full strength.
     pub fov_effects_scale: f32,
     /// Signed actor death counter and the current actor tick fraction, absent while alive.
@@ -47,6 +50,7 @@ impl Default for CameraFovInputs {
             slowness_amplifier: None,
             bow_draw_seconds: None,
             spyglass_scoping: false,
+            spyglass_hand_hidden: false,
             fov_effects_scale: 1.0,
             death_ticks: None,
         }

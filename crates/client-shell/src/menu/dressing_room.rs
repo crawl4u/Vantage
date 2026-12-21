@@ -322,7 +322,10 @@ impl MenuRuntime {
             Action::ImportCape => self.queue_skin_job(Job::ImportCape(None)),
             Action::SelectCape(index) => self.queue_skin_job(Job::SelectCape(index)),
             Action::SelectCosmetic(hat) => self.queue_skin_job(Job::SelectCosmetic(hat)),
-            Action::SetModel(model) => self.queue_skin_job(Job::Model(model)),
+            Action::SetModel(model) => {
+                self.keep_skin_editor = self.dressing_room.editor.is_some();
+                self.queue_skin_job(Job::Model(model));
+            }
             Action::BeginRename(index) => self.begin_skin_editor(
                 index,
                 launcher::dressing_room::SkinEditorMode::Rename,
@@ -426,7 +429,9 @@ impl MenuRuntime {
                 if !result.completed_command {
                     result.view.editor = self.dressing_room.editor.clone();
                     result.view.message = self.dressing_room.message.clone();
-                } else if result.view.message.is_some() {
+                } else if result.view.message.is_some()
+                    || std::mem::take(&mut self.keep_skin_editor)
+                {
                     result.view.editor = self.dressing_room.editor.clone();
                 } else if self.dressing_room.editor.is_some() {
                     self.field = None;
@@ -545,6 +550,43 @@ impl MenuRuntime {
                     ];
                     if !editor.draft.trim().is_empty() {
                         actions.push(MenuAction::DressingRoom(Action::SaveRename));
+                    }
+                    // The Java edit page also switches a skin's arms and removes the look.
+                    let java = self.settings_options.menu_style().java_screens();
+                    if java && editor.target == launcher::dressing_room::SkinEditorTarget::Skin {
+                        if let Some(selected) = self
+                            .dressing_room
+                            .selected_skin()
+                            .filter(|_| self.dressing_room.selected == Some(editor.index))
+                            .filter(|skin| skin.imported && skin.model != SkinModel::Custom)
+                        {
+                            let other = if selected.model == SkinModel::Slim {
+                                SkinModel::Classic
+                            } else {
+                                SkinModel::Slim
+                            };
+                            actions.push(MenuAction::DressingRoom(Action::SetModel(other)));
+                        }
+                        if self
+                            .dressing_room
+                            .skins
+                            .get(editor.index)
+                            .is_some_and(|skin| skin.imported)
+                        {
+                            actions.push(MenuAction::DressingRoom(Action::BeginDelete(
+                                editor.index,
+                            )));
+                        }
+                    } else if java
+                        && self
+                            .dressing_room
+                            .capes
+                        .get(editor.index)
+                        .is_some_and(|cape| cape.imported)
+                    {
+                        actions.push(MenuAction::DressingRoom(Action::BeginDeleteCape(
+                            editor.index,
+                        )));
                     }
                     actions
                 }

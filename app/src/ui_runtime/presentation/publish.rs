@@ -58,6 +58,7 @@ pub(crate) struct PublishExtras<'w, 's> {
     actor_pipelines: Option<Res<'w, render_scene::ActorPipelineReadiness>>,
     warmed_pipelines: Option<Res<'w, render_scene::PipelineWarmupReadiness>>,
     server_camera: Option<Res<'w, client_presentation::camera::ServerCameraView>>,
+    fov_inputs: Option<Res<'w, client_presentation::camera::CameraFovInputs>>,
     picked_actor: Option<Res<'w, crate::block_selection::CrosshairActor>>,
     nametag_cache: Local<'s, nametags::NametagTextCache>,
     fatal_error: ResMut<'w, crate::runtime::shutdown::FatalError>,
@@ -117,6 +118,7 @@ pub(crate) fn prepare_ui_runtime(
         actor_pipelines,
         warmed_pipelines,
         server_camera,
+        fov_inputs,
         picked_actor,
         mut nametag_cache,
         mut fatal_error,
@@ -395,7 +397,8 @@ pub(crate) fn prepare_ui_runtime(
         settings.value(SettingId::HideHand) != 0,
         player_runtime.facts.player_game_mode() == Some(protocol::PlayerGameMode::Spectator),
     );
-    let hide_hand = !overlays.hand;
+    // Like Java, the held spyglass leaves the view while you look through it, flat fallback included.
+    let hide_hand = !overlays.hand || fov_inputs.as_ref().is_some_and(|fov| fov.spyglass_hand_hidden);
     // The paper doll shows in the inventory and menus; the CPU hands only while no GPU hand rig.
     let first_person = client_presentation::camera::hand_first_person(
         Some(&*camera_settings),

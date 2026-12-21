@@ -116,6 +116,7 @@ pub struct ActorPresentationState<'w, 's> {
     avatar: Res<'w, LocalAvatarPresentation>,
     local_visibility: ResMut<'w, LocalAvatarVisibilityCarrier>,
     settings: Res<'w, CameraSettingsAuthority>,
+    fov_inputs: Option<Res<'w, crate::camera::CameraFovInputs>>,
     server_camera: Option<Res<'w, crate::camera::ServerCameraView>>,
     view: Res<'w, LocalViewPose>,
     camera: Query<'w, 's, (&'static Transform, &'static Projection), With<FlyCamera>>,
@@ -179,6 +180,7 @@ pub fn prepare_actor_render_frame(
     mut params: ActorFramePublication,
 ) {
     let state = &mut *params.state;
+    let scoping = params.presentation.scoping();
     let Some(mut input) = state.input.take() else {
         if let Some(placements) = params.cosmetic_emitters.as_deref_mut() {
             placements.0.clear();
@@ -188,6 +190,8 @@ pub fn prepare_actor_render_frame(
         }
         return;
     };
+    // Like Java, the held spyglass leaves the view while you look through it.
+    input.hide_hand |= scoping;
     input.apply_cosmetic_visibility(
         params
             .presentation

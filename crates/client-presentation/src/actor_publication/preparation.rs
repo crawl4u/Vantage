@@ -184,6 +184,7 @@ pub fn advance_actor_frame(
         avatar,
         mut local_visibility,
         settings,
+        fov_inputs,
         server_camera,
         view,
         camera,
@@ -413,7 +414,9 @@ pub fn advance_actor_frame(
     });
     input.local_feed = local_feed;
     let mut geometries = Vec::new();
-    let hand_visible = first_person && input.renders_game && !input.hide_hand;
+    // Like Java, the held spyglass leaves the view while you look through it.
+    let scope_hides_hand = fov_inputs.as_ref().is_some_and(|fov| fov.spyglass_hand_hidden);
+    let hand_visible = first_person && input.renders_game && !input.hide_hand && !scope_hides_hand;
     let canonical_local = hand_visible
         .then(|| {
             client_world.stream.as_ref().and_then(|stream| {
@@ -533,7 +536,7 @@ pub fn advance_actor_frame(
     let fov = camera
         .single()
         .ok()
-        .and_then(|(_, projection)| crate::camera::first_person_hand_fov(projection));
+        .and_then(|(_, projection)| crate::camera::first_person_hand_fov(projection, settings.hand_fov_scale()));
     // A reused source draws exactly what the last checked one drew, so its admission only
     // changes with the geometry catalog, the projection or the hand motion its draws compose.
     let ready_key = (

@@ -13,7 +13,7 @@ use bevy::{
 };
 
 use super::{
-    CameraSettingsAuthority, FlyCamera, ServerCameraView,
+    CameraSettingsAuthority, FlyCamera, ServerCameraView, SpyglassZoom,
     fov::{CameraFovInputs, CameraFovState},
     projection_fov_radians, window_aspect,
 };
@@ -56,13 +56,13 @@ pub(super) struct PortalProjection {
 }
 
 /// The hand retains its independent perspective while the world camera is distorted.
-pub fn first_person_hand_fov(projection: &Projection) -> Option<f32> {
+pub fn first_person_hand_fov(projection: &Projection, scale: f32) -> Option<f32> {
     let perspective = match projection {
         Projection::Perspective(_) => true,
         Projection::Custom(custom) => custom.get::<PortalProjection>().is_some(),
         Projection::Orthographic(_) => false,
     };
-    perspective.then(|| crate::actor_publication::HAND_FOV_DEGREES.to_radians())
+    perspective.then(|| crate::actor_publication::HAND_FOV_DEGREES.to_radians() * scale.clamp(0.1, 1.0))
 }
 
 /// Updates a world perspective's FOV without replacing its portal distortion or aspect.
@@ -165,6 +165,14 @@ pub fn update_camera_fov(
     server: Res<ServerCameraView>,
     mut cameras: Query<&mut Projection, With<FlyCamera>>,
 ) {
+    // A mod's zoom and the spyglass's own meet as the player chose: both, the mod's alone, or the spyglass's alone.
+    let options = settings.view_options();
+    let zooming = settings.mod_zoom_active();
+    let mut inputs = *inputs;
+    let ignored = inputs.spyglass_scoping && zooming && options.spyglass_zoom == SpyglassZoom::Ignore;
+    if zooming && options.spyglass_zoom == SpyglassZoom::Override {
+        inputs.spyglass_scoping = false;
+    }
     let modifier = fov_state.advance(inputs.target_modifier(), time.delta_secs());
     let modifier = if server.gameplay_fov_enabled() {
         modifier
@@ -181,7 +189,7 @@ pub fn update_camera_fov(
             .clamp(MIN_GAMEPLAY_FOV_DEGREES, MAX_GAMEPLAY_FOV_DEGREES);
     }
     let fov_degrees =
-        server.fov_override_degrees(base).unwrap_or(player_fov) * settings.fov_scale();
+        server.fov_override_degrees(base).unwrap_or(player_fov) * if ignored { 1.0 } else { settings.fov_scale() };
     let fov = projection_fov_radians(fov_degrees);
     let aspect_ratio = window_aspect(&window);
     for mut projection in &mut cameras {
@@ -253,7 +261,7 @@ mod tests {
         .enumerate()
         {
             apply_distortion(&mut projection, distortion);
-            assert_eq!(first_person_hand_fov(&projection), Some(hand_fov));
+            assert_eq!(first_person_hand_fov(&projection, 1.0), Some(hand_fov));
             assert_eq!(
                 projection.get_clip_from_view() == original_world_projection,
                 distortion == Mat4::IDENTITY
@@ -262,7 +270,7 @@ mod tests {
                 hand_frame(),
                 skin.clone(),
                 light,
-                first_person_hand_fov(&projection).unwrap(),
+                first_person_hand_fov(&projection, 1.0).unwrap(),
                 index as u64 + 1,
             ));
             assert!(
@@ -277,11 +285,11 @@ mod tests {
         assert_eq!(
             first_person_hand_fov(&Projection::Orthographic(
                 OrthographicProjection::default_3d()
-            )),
+            ), 1.0),
             None
         );
         assert_eq!(
-            first_person_hand_fov(&Projection::custom(PerspectiveProjection::default())),
+            first_person_hand_fov(&Projection::custom(PerspectiveProjection::default()), 1.0),
             None
         );
     }
@@ -334,7 +342,7 @@ mod tests {
         assert_eq!(portal.perspective.aspect_ratio, 2.0);
         assert!((portal.perspective.fov.to_degrees() - 40.0).abs() < 0.001);
         assert_eq!(
-            first_person_hand_fov(&projection),
+            first_person_hand_fov(&projection, 1.0),
             Some(crate::actor_publication::HAND_FOV_DEGREES.to_radians())
         );
     }
@@ -551,7 +559,7 @@ mod tests {
                     < 1e-5
             );
             assert_eq!(
-                first_person_hand_fov(projection),
+                first_person_hand_fov(projection, 1.0),
                 Some(crate::actor_publication::HAND_FOV_DEGREES.to_radians())
             );
         }

@@ -520,6 +520,7 @@ impl GameplaySettings {
     pub fn handler_config(&self) -> crate::handlers::Config {
         crate::handlers::Config {
             muted: 0,
+            mute_spyglass: false,
             no_cam_reset: self.nocam_on,
             no_swing_sounds: self.noswing_on,
             subtitles: false,

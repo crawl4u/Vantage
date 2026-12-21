@@ -209,7 +209,10 @@ pub fn update_look(
         });
     let dt = time.delta_secs();
     let raw = Vec2::from_array(input.look_delta()) * look::analog_frame_scale(mode, dt);
-    let look_delta = if settings.feel().cinematic_camera {
+    let glide = settings.view_options().look_glide_seconds;
+    let look_delta = if glide > 0.0 {
+        smoother.filter_over(raw, dt, glide)
+    } else if settings.feel().cinematic_camera {
         smoother.filter(raw, dt)
     } else {
         smoother.reset();

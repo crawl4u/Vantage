@@ -24,7 +24,15 @@ const SPYGLASS_IDENTIFIER: &str = assets::facts::VanillaItem::Spyglass.identifie
 pub struct ItemUseClock {
     item: Option<Arc<str>>,
     held_seconds: f32,
+    /// Seconds left before the spyglass shows again even if the zoom-out has not finished.
+    scope_hold: f32,
 }
+
+/// The longest the held spyglass stays hidden after you stop looking through it.
+const SCOPE_HAND_HOLD_SECONDS: f32 = 1.0;
+
+/// The FOV multiplier above which the zoom-out counts as finished, so the spyglass shows again at once.
+const SCOPE_CLOSED_MODIFIER: f32 = 0.97;
 
 impl ItemUseClock {
     /// Advances the clock; releasing use or switching item restarts it.
@@ -67,6 +75,7 @@ pub fn collect_screen_effect_facts(
     mut clock: ResMut<ItemUseClock>,
     mut facts: ResMut<ScreenEffectFacts>,
     mut fov: ResMut<CameraFovInputs>,
+    fov_state: &super::fov::CameraFovState,
 ) {
     let stream = client_world
         .as_ref()
@@ -86,6 +95,13 @@ pub fn collect_screen_effect_facts(
         |identifier: &str| use_held && selected.as_deref().is_some_and(|item| item == identifier);
     fov.bow_draw_seconds = using(BOW_IDENTIFIER).then(|| clock.held_seconds());
     fov.spyglass_scoping = using(SPYGLASS_IDENTIFIER);
+    clock.scope_hold = if fov.spyglass_scoping {
+        SCOPE_HAND_HOLD_SECONDS
+    } else {
+        (clock.scope_hold - time.delta_secs()).max(0.0)
+    };
+    fov.spyglass_hand_hidden =
+        fov.spyglass_scoping || (clock.scope_hold > 0.0 && fov_state.modifier() < SCOPE_CLOSED_MODIFIER);
     let abilities = ui.and_then(|_| player_runtime.facts.local_abilities());
     fov.flying = abilities.is_some_and(flying_from_abilities);
     fov.walk_speed = walk_speed_from_abilities(abilities);

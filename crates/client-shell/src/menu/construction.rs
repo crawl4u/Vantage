@@ -199,6 +199,7 @@ impl MenuRuntime {
             dressing_room_worker: None,
             skin_update_pending: false,
             skin_outbound: None,
+            keep_skin_editor: false,
             skin_packet_pending: None,
             editing: initial.editing,
             disconnect_message: initial.disconnect_message,

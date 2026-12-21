@@ -125,6 +125,11 @@ pub struct LookSmoother {
 
 impl LookSmoother {
     pub fn filter(&mut self, delta: Vec2, delta_seconds: f32) -> Vec2 {
+        self.filter_over(delta, delta_seconds, CINEMATIC_SECONDS_PER_E_FOLD)
+    }
+
+    /// As [`Self::filter`], with the time a turn takes to fade given.
+    pub fn filter_over(&mut self, delta: Vec2, delta_seconds: f32, seconds_per_e_fold: f32) -> Vec2 {
         if !delta.is_finite() {
             return Vec2::ZERO;
         }
@@ -134,7 +139,7 @@ impl LookSmoother {
         } else {
             0.0
         };
-        let release = 1.0 - (-seconds / CINEMATIC_SECONDS_PER_E_FOLD).exp();
+        let release = if seconds_per_e_fold > 0.0 { 1.0 - (-seconds / seconds_per_e_fold).exp() } else { 1.0 };
         let out = self.pending * release;
         self.pending -= out;
         out

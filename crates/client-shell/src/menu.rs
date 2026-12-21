@@ -197,6 +197,8 @@ pub struct MenuRuntime {
     default_player_skin: Option<render_api::StandardSkin>,
     skin_update_pending: bool,
     skin_outbound: Option<(u64, protocol::Packet)>,
+    /// A change of arms was asked for from the edit page, which stays open once it is done.
+    keep_skin_editor: bool,
     skin_packet_pending: Option<protocol::Packet>,
     editing: Option<usize>,
     disconnect_message: Option<String>,

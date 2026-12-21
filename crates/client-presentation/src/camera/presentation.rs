@@ -219,7 +219,7 @@ pub fn advance_presentation_state(
     if settings.feel().java_animations {
         let alpha = physics.map_or(1.0, |physics| physics.tick_alpha());
         hand.bob = if settings.feel().view_bobbing.hand_enabled() {
-            java.bob(alpha)
+            java.bob(alpha).scaled(settings.view_options().bob_scale)
         } else {
             ViewEffect::NONE
         };
@@ -239,7 +239,7 @@ pub fn advance_presentation_state(
         return;
     }
     hand.bob = if settings.feel().view_bobbing.hand_enabled() {
-        walk_bob_effect(bob.walk_distance(), bob.bob())
+        walk_bob_effect(bob.walk_distance(), bob.bob()).scaled(settings.view_options().bob_scale)
     } else {
         ViewEffect::NONE
     };
@@ -351,7 +351,11 @@ pub fn update_screen_overlays(
         head: *medium,
         carved_pumpkin_worn: pumpkin,
         on_fire: facts.on_fire,
-        spyglass_scoping: fov_inputs.spyglass_scoping,
+        spyglass_scoping: match settings.view_options().spyglass_overlay {
+            super::SpyglassOverlay::Scoping => fov_inputs.spyglass_scoping,
+            super::SpyglassOverlay::WhileZoomed => fov_inputs.spyglass_scoping || settings.mod_zoom_active(),
+            super::SpyglassOverlay::Never => false,
+        },
         freezing_strength: freezing,
         portal_progress: portal.value(),
         confusion_active: active[0],

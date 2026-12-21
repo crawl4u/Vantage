@@ -38,6 +38,60 @@ pub struct CameraSettingsAuthority {
     scripted_view: bool,
     view_scale: [f32; 2],
     view_tilt: Option<ViewTilt>,
+    view_options: ViewOptions,
+}
+
+/// How a mod's zoom treats the spyglass's own zoom while both are active.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpyglassZoom {
+    /// Both multiply, as when no mod zooms.
+    #[default]
+    Combine,
+    /// The mod's zoom replaces the spyglass's while it is active.
+    Override,
+    /// The mod's zoom does nothing while the spyglass scopes.
+    Ignore,
+}
+
+/// When the spyglass scope overlay is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpyglassOverlay {
+    /// While the spyglass scopes, as the game does.
+    #[default]
+    Scoping,
+    /// Also while a mod's zoom is active.
+    WhileZoomed,
+    /// Never.
+    Never,
+}
+
+/// The rest of a mod's current-frame view feel beside its FOV and look scales. The neutral value leaves the
+/// player's own view untouched.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewOptions {
+    /// The first-person hand's field of view follows the mod's FOV scale, instead of staying where it is.
+    pub hand_follows_fov: bool,
+    /// Multiplier 0..=1 on the view bobbing of the camera and the hand.
+    pub bob_scale: f32,
+    /// Seconds a turn of the view takes to fade (an exponential's time constant); zero leaves look unsmoothed.
+    pub look_glide_seconds: f32,
+    pub spyglass_zoom: SpyglassZoom,
+    pub spyglass_overlay: SpyglassOverlay,
+}
+
+impl Default for ViewOptions {
+    fn default() -> Self {
+        Self { hand_follows_fov: false, bob_scale: 1.0, look_glide_seconds: 0.0, spyglass_zoom: SpyglassZoom::Combine, spyglass_overlay: SpyglassOverlay::Scoping }
+    }
+}
+
+impl ViewOptions {
+    /// Clamps every value into what the presenter accepts; non-finite numbers fall back to neutral.
+    #[must_use]
+    pub fn sanitized(self) -> Self {
+        let finite = |value: f32, low: f32, high: f32, neutral: f32| if value.is_finite() { value.clamp(low, high) } else { neutral };
+        Self { bob_scale: finite(self.bob_scale, 0.0, 1.0, 1.0), look_glide_seconds: finite(self.look_glide_seconds, 0.0, 1.0, 0.0), ..self }
+    }
 }
 
 /// A packet mod's detached camera pose, presented instead of the body's camera.
@@ -156,6 +210,7 @@ impl Default for CameraSettingsAuthority {
             scripted_view: false,
             view_scale: [1.0, 1.0],
             view_tilt: None,
+            view_options: ViewOptions::default(),
         }
     }
 }
@@ -356,6 +411,26 @@ impl CameraSettingsAuthority {
         self.view_scale[0]
     }
 
+    /// Applies a mod's current-frame view feel; like the scales it lasts only the frame it is set.
+    pub fn set_view_options(&mut self, options: ViewOptions) {
+        self.view_options = options.sanitized();
+    }
+
+    pub const fn view_options(&self) -> ViewOptions {
+        self.view_options
+    }
+
+    /// What the first-person hand's field of view is multiplied by: the mod's FOV scale when it asks the hand to
+    /// follow it, else one.
+    pub fn hand_fov_scale(&self) -> f32 {
+        if self.view_options.hand_follows_fov { self.view_scale[0].clamp(0.1, 1.0) } else { 1.0 }
+    }
+
+    /// Whether a mod's zoom is on this frame.
+    pub fn mod_zoom_active(&self) -> bool {
+        self.view_scale[0] < 0.9995
+    }
+
     /// Current-frame multiplier applied to calibrated look deltas for every input mode.
     pub const fn look_scale(&self) -> f32 {
         self.view_scale[1]
@@ -458,6 +533,7 @@ impl CameraSettingsAuthority {
         self.view_yaw_offset = 0.0;
         self.view_scale = [1.0, 1.0];
         self.view_tilt = None;
+        self.view_options = ViewOptions::default();
     }
 }
 
@@ -538,5 +614,22 @@ mod perspective_tests {
             camera.player_perspective(),
             PerspectiveMode::ThirdPersonBack
         );
+    }
+}
+
+#[cfg(test)]
+mod view_option_tests {
+    use super::*;
+
+    #[test]
+    fn the_hand_follows_the_zoom_only_when_asked_and_options_are_clamped() {
+        let mut settings = CameraSettingsAuthority::default();
+        settings.set_view_scale(0.25, 1.0);
+        assert_eq!(settings.hand_fov_scale(), 1.0);
+        settings.set_view_options(ViewOptions { hand_follows_fov: true, bob_scale: f32::NAN, look_glide_seconds: 9.0, ..ViewOptions::default() });
+        assert_eq!(settings.hand_fov_scale(), 0.25);
+        assert_eq!((settings.view_options().bob_scale, settings.view_options().look_glide_seconds), (1.0, 1.0));
+        settings.reset_perspective();
+        assert_eq!(settings.view_options(), ViewOptions::default());
     }
 }

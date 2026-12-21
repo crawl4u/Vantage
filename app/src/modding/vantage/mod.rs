@@ -229,6 +229,7 @@ pub(super) fn update(
     state.out.yaw_offset = None;
     state.out.perspective = None;
     state.out.view_scale = None;
+    state.out.view_options = None;
     let bindings = input_settings
         .as_ref()
         .map(|settings| state.bindings.sample(settings.controls_update().1));
@@ -413,6 +414,7 @@ pub(super) fn update(
             }));
             let [fov_scale, look_scale] = out.view_scale.unwrap_or([1.0, 1.0]);
             camera.set_view_scale(fov_scale, look_scale);
+            camera.set_view_options(view_options(out.view_options.unwrap_or_default()));
             camera.set_view_tilt(out.tilt.map(|(roll, pitch, suppress)| client_presentation::camera::ViewTilt {
                 roll_degrees: roll,
                 pitch_degrees: pitch,
@@ -562,5 +564,26 @@ pub(super) fn update(
         let open = open && state.panel.panel.is_some();
         presentation.mod_ui_mut().set_mod_panel_open(open);
         native.open = open;
+    }
+}
+
+/// The presenter's form of a guest's view feel.
+fn view_options(options: vantage::host::camera::ViewOptions) -> client_presentation::camera::ViewOptions {
+    use client_presentation::camera::{SpyglassOverlay, SpyglassZoom};
+    use vantage::host::camera as guest;
+    client_presentation::camera::ViewOptions {
+        hand_follows_fov: options.hand_follows_fov,
+        bob_scale: options.bob_scale,
+        look_glide_seconds: options.look_glide_seconds,
+        spyglass_zoom: match options.spyglass_zoom {
+            guest::SpyglassZoom::Combine => SpyglassZoom::Combine,
+            guest::SpyglassZoom::Override => SpyglassZoom::Override,
+            guest::SpyglassZoom::Ignore => SpyglassZoom::Ignore,
+        },
+        spyglass_overlay: match options.spyglass_overlay {
+            guest::SpyglassOverlay::Scoping => SpyglassOverlay::Scoping,
+            guest::SpyglassOverlay::WhileZoomed => SpyglassOverlay::WhileZoomed,
+            guest::SpyglassOverlay::Never => SpyglassOverlay::Never,
+        },
     }
 }
