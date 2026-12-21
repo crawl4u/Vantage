@@ -65,24 +65,7 @@ impl Outcome {
         let active = view.active_skin();
         let selected = view.selected_skin();
         let changed = before != active || previous_model != selected.map(selection_key);
-        let mut packet = changed
-            .then(|| {
-                active.as_ref().zip(selected).map(|(skin, entry)| {
-                    protocol::player_skin_packet(
-                        uuid,
-                        skin,
-                        entry.model.arm_size(),
-                        &crate::player_skin::selected_skin_id(entry),
-                        &entry.name,
-                    )
-                })
-            })
-            .flatten();
-        if let Some(packet) = &mut packet
-            && let Some(selected) = selected
-        {
-            protocol::set_skin_packet_engine_version(packet, &selected.engine_version);
-        }
+        let packet = changed.then(|| skin_packet(view, uuid)).flatten();
         Self {
             view: view.clone(),
             changed,
@@ -90,6 +73,21 @@ impl Outcome {
             completed_command,
         }
     }
+}
+
+/// The PlayerSkin packet announcing the view's equipped appearance, when one is equipped.
+fn skin_packet(view: &DressingRoomView, uuid: [u8; 16]) -> Option<protocol::Packet> {
+    let active = view.active_skin()?;
+    let entry = view.selected_skin()?;
+    let mut packet = protocol::player_skin_packet(
+        uuid,
+        &active,
+        entry.model.arm_size(),
+        &crate::player_skin::selected_skin_id(entry),
+        &entry.name,
+    );
+    protocol::set_skin_packet_engine_version(&mut packet, &entry.engine_version);
+    Some(packet)
 }
 
 /// Refreshes only the synthetic current entry, preserving catalog skins and cape choices.
@@ -245,6 +243,10 @@ fn apply_job(layout: &InstallLayout, view: &mut DressingRoomView, job: Job) -> R
     }
 }
 
+/// Seconds after joining at which a skin the server does not show is sent again; the last lies
+/// past the one-minute change limit some servers apply.
+pub(super) const SKIN_ANNOUNCE_SECONDS: [u64; 3] = [6, 20, 65];
+
 /// A session-scoped sender that returns packets when transport is full or closed.
 type SkinPacketSender<'a> =
     dyn Fn(u64, protocol::Packet) -> Result<(), client_session::PacketSendError> + 'a;
@@ -391,7 +393,7 @@ impl MenuRuntime {
     pub fn poll_dressing_room(
         &mut self,
         mut local: Option<&mut crate::player_skin::LocalPlayerSkin>,
-        stream: Option<&mut chunk_pipeline::WorldStream>,
+        mut stream: Option<&mut chunk_pipeline::WorldStream>,
         send: Option<&SkinPacketSender<'_>>,
         session: u64,
     ) {
@@ -469,6 +471,52 @@ impl MenuRuntime {
             self.player_skin.cosmetics = resolved;
             if let Some(local) = local.as_deref_mut() {
                 local.cosmetics.clone_from(&self.player_skin.cosmetics);
+            }
+        }
+        // Some servers (practice networks that rebuild each player's look) ignore the skin in
+        // the login and only take one sent after their own sign-in and cooldown have passed, so
+        // the equipped skin is sent again at a few set times after joining.
+        if session != 0
+            && let Some(stream) = stream.as_deref()
+            && !self.dressing_room.busy
+        {
+            let now = std::time::Instant::now();
+            let joined = match self.skin_announce_join {
+                Some((joined_session, at)) if joined_session == session => at,
+                _ => {
+                    self.skin_announce_join = Some((session, now));
+                    self.skin_announce_attempts = 0;
+                    now
+                }
+            };
+            if let Some(offset) = self.skin_announce_schedule.get(self.skin_announce_attempts)
+                && now.duration_since(joined) >= *offset
+            {
+                self.skin_announce_attempts += 1;
+                if self.skin_packet_pending.is_none()
+                    && let Some(packet) =
+                        skin_packet(&self.dressing_room, self.player_skin.local_uuid)
+                {
+                    self.skin_packet_pending = Some(packet);
+                    self.skin_update_pending = true;
+                }
+            }
+        }
+        // The player's own character always wears the equipped skin, whatever look the server
+        // lists for them, so it is right from the first frame while the server catches up.
+        if session != 0
+            && !self.dressing_room.busy
+            && let Some(stream) = stream.as_deref_mut()
+        {
+            let wanted = self.player_skin.player_skin();
+            if let Some(mut profile) = stream
+                .authority()
+                .actor_player_profile(stream.local_player_runtime_id())
+                .filter(|profile| profile.skin != wanted)
+                .cloned()
+            {
+                profile.skin = wanted;
+                stream.update_local_player_skin(&profile);
             }
         }
         if !self.skin_update_pending {

@@ -200,6 +200,11 @@ impl MenuRuntime {
             skin_update_pending: false,
             skin_outbound: None,
             keep_skin_editor: false,
+            skin_announce_join: None,
+            skin_announce_schedule: super::dressing_room::SKIN_ANNOUNCE_SECONDS
+                .map(std::time::Duration::from_secs)
+                .to_vec(),
+            skin_announce_attempts: 0,
             skin_packet_pending: None,
             editing: initial.editing,
             disconnect_message: initial.disconnect_message,

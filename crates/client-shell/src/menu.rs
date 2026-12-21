@@ -199,6 +199,12 @@ pub struct MenuRuntime {
     skin_outbound: Option<(u64, protocol::Packet)>,
     /// A change of arms was asked for from the edit page, which stays open once it is done.
     keep_skin_editor: bool,
+    /// The session last joined and when, for sending the skin again after joining.
+    skin_announce_join: Option<(u64, std::time::Instant)>,
+    /// Offsets after joining at which the skin is sent again while the server shows another.
+    skin_announce_schedule: Vec<std::time::Duration>,
+    /// How many of those times have passed in the joined session.
+    skin_announce_attempts: usize,
     skin_packet_pending: Option<protocol::Packet>,
     editing: Option<usize>,
     disconnect_message: Option<String>,

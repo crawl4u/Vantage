@@ -128,6 +128,8 @@ pub fn player_skin_packet(
                 SkinArmSize::Wide
             },
             is_primary_user: true,
+            // Matches the login's `CapeOnClassicSkin`: a cape on this classic skin is worn.
+            is_persona_cape_on_classic_skin: cape.is_some(),
             trusted_skin_flag: UNTRUSTED_SKIN_FLAG.into(),
             ..Default::default()
         },
@@ -217,6 +219,7 @@ mod tests {
             (cape.width, cape.height)
         );
         assert_eq!(wire.serialized_skin.cape_id, cape_content_id(cape).as_str());
+        assert!(wire.serialized_skin.is_persona_cape_on_classic_skin);
         assert_eq!(
             wire.serialized_skin.full_id,
             format!("{id}_{}", cape_content_id(cape)).as_str()
@@ -242,6 +245,7 @@ mod tests {
         assert_eq!(wire.uuid.as_bytes(), &[3; 16]);
         assert_eq!(wire.serialized_skin.cape_image_data.image_bytes.len(), 0);
         assert_eq!(wire.serialized_skin.cape_id, "");
+        assert!(!wire.serialized_skin.is_persona_cape_on_classic_skin);
         assert_eq!(wire.serialized_skin.id, classic_skin_id("wide").as_str());
         assert_eq!(
             wire.serialized_skin.full_id,

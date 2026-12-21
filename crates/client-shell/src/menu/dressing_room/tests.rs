@@ -733,3 +733,34 @@ fn deferred_default_skin_preserves_player_images_and_new_selections() {
         assert_eq!(menu.player_skin().skin_id, identity);
     }
 }
+
+/// Servers that rebuild each player's look only take a skin announced after spawning.
+#[test]
+fn a_skin_the_server_does_not_show_is_sent_again_after_joining() {
+    let mut menu = MenuRuntime::new(false, 2, "announce fixture".to_owned());
+    menu.skin_announce_schedule = vec![std::time::Duration::ZERO; 2];
+    let mut local = menu.player_skin.clone();
+    let mut world = Some(chunk_pipeline::WorldStream::new(protocol::WorldBootstrap {
+        dimension: 0,
+        local_player_runtime_id: 1,
+        local_player_unique_id: 1,
+        player_position: [0.0; 3],
+        world_spawn_position: [0; 3],
+        air_network_id: 19888,
+        block_network_ids_are_hashes: false,
+    }));
+    menu.activate(MenuAction::Navigate(MenuScreen::DressingRoom));
+    wait(&mut menu, &mut local, &mut world);
+    let sent = std::cell::RefCell::new(Vec::new());
+    let send = |session: u64, packet: protocol::Packet| {
+        sent.borrow_mut().push((session, packet));
+        Ok(())
+    };
+    for _ in 0..3 {
+        menu.poll_dressing_room(Some(&mut local), world.as_mut(), Some(&send), 7);
+    }
+    let sent = sent.borrow();
+    // One send for each time the schedule has reached, none repeated afterwards.
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].0, 7);
+}
